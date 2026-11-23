@@ -1,0 +1,12 @@
+Options -Indexes
+
+<IfModule mod_authz_core.c>
+    <FilesMatch "^\.env|vercel\.json|\.gitignore|schema_turso\.sql">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(config|core|modules|views|scripts|database)/ - [F,L]
+</IfModule>

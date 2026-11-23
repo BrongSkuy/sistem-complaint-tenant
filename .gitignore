@@ -1,0 +1,7 @@
+.env
+.env.local
+.vercel
+docs/screenshots/*.tmp
+*.log
+.DS_Store
+Thumbs.db

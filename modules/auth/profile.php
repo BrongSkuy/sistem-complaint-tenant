@@ -1,0 +1,167 @@
+<?php
+declare(strict_types=1);
+
+Auth::requireAuth();
+$db = Database::getInstance();
+$user = Auth::user();
+$errors = [];
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    CSRF::requireValid();
+    $action = (string) ($_POST['action'] ?? 'profile');
+
+    if ($action === 'profile') {
+        $fullName = trim((string) ($_POST['full_name'] ?? ''));
+        $phone = trim((string) ($_POST['phone'] ?? ''));
+
+        if ($fullName === '') {
+            $errors[] = 'Nama lengkap wajib diisi.';
+        }
+
+        if (empty($errors)) {
+            $db->execute(
+                'UPDATE users SET full_name = ?, phone = ?, updated_at = ? WHERE id = ?',
+                [$fullName, $phone, now(), (int) $user['id']]
+            );
+            Logger::log('update', 'profile', (int) $user['id'], 'Memperbarui informasi profil pribadi.');
+            flash('success', 'Profil berhasil diperbarui.');
+            redirect(url('profile'));
+        }
+    } elseif ($action === 'password') {
+        $oldPass = (string) ($_POST['old_password'] ?? '');
+        $newPass = (string) ($_POST['new_password'] ?? '');
+        $confirm = (string) ($_POST['confirm_password'] ?? '');
+
+        $row = $db->fetchOne('SELECT password_hash FROM users WHERE id = ?', [(int) $user['id']]);
+        if (!$row || !password_verify($oldPass, (string) $row['password_hash'])) {
+            $errors[] = 'Password lama tidak sesuai.';
+        }
+        if (strlen($newPass) < 6) {
+            $errors[] = 'Password baru minimal 6 karakter.';
+        }
+        if ($newPass !== $confirm) {
+            $errors[] = 'Konfirmasi password baru tidak cocok.';
+        }
+
+        if (empty($errors)) {
+            $db->execute(
+                'UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?',
+                [password_hash($newPass, PASSWORD_BCRYPT), now(), (int) $user['id']]
+            );
+            Logger::log('update_password', 'profile', (int) $user['id'], 'Mengubah password akun pribadi.');
+            flash('success', 'Password berhasil diperbarui.');
+            redirect(url('profile'));
+        }
+    }
+}
+
+$activePerms = RBAC::permissionsForRole((int) $user['role_id']);
+$myUnits = $db->query('SELECT unit_code, building_name, floor, unit_type, status FROM units WHERE tenant_user_id = ? ORDER BY unit_code ASC', [(int) $user['id']]);
+
+$pageTitle = 'Profil & Hak Akses Saya';
+require dirname(__DIR__, 2) . '/views/layouts/header.php';
+?>
+<div class="page-header">
+    <div>
+        <h2>Profil Pengguna</h2>
+        <p class="page-subtitle">Kelola informasi pribadi, keamanan akun, dan ringkasan hak akses RBAC Anda.</p>
+    </div>
+</div>
+
+<?php if (!empty($errors)): ?>
+    <div class="alert alert-error">
+        <div><?= implode('<br>', array_map('e', $errors)) ?></div>
+    </div>
+<?php endif; ?>
+
+<div class="grid-2">
+    <div class="card">
+        <div class="card-header"><h3>Informasi Akun</h3></div>
+        <div class="card-body">
+            <form method="post" action="<?= e(url('profile')) ?>">
+                <?= CSRF::field() ?>
+                <input type="hidden" name="action" value="profile">
+                <div class="form-group">
+                    <label class="form-label">Nama Lengkap <span class="req">*</span></label>
+                    <input type="text" name="full_name" class="form-control" value="<?= e($user['full_name']) ?>" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Username</label>
+                    <input type="text" class="form-control" value="<?= e($user['username']) ?>" disabled>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Email</label>
+                    <input type="email" class="form-control" value="<?= e($user['email']) ?>" disabled>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Nomor Telepon / WhatsApp</label>
+                    <input type="text" name="phone" class="form-control" value="<?= e($user['phone']) ?>">
+                </div>
+                <button type="submit" class="btn btn-primary">Simpan Profil</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h3>Ubah Password</h3></div>
+        <div class="card-body">
+            <form method="post" action="<?= e(url('profile')) ?>">
+                <?= CSRF::field() ?>
+                <input type="hidden" name="action" value="password">
+                <div class="form-group">
+                    <label class="form-label">Password Lama <span class="req">*</span></label>
+                    <input type="password" name="old_password" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Password Baru <span class="req">*</span></label>
+                    <input type="password" name="new_password" class="form-control" minlength="6" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Konfirmasi Password Baru <span class="req">*</span></label>
+                    <input type="password" name="confirm_password" class="form-control" minlength="6" required>
+                </div>
+                <button type="submit" class="btn btn-navy">Perbarui Password</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<?php if (!empty($myUnits)): ?>
+<div class="card">
+    <div class="card-header"><h3>Unit Properti Terhubung</h3></div>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr><th>Kode Unit</th><th>Gedung</th><th>Lantai</th><th>Tipe</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+                <?php foreach ($myUnits as $unit): ?>
+                <tr>
+                    <td><span class="ticket-code"><?= e($unit['unit_code']) ?></span></td>
+                    <td><?= e($unit['building_name']) ?></td>
+                    <td><?= e($unit['floor']) ?></td>
+                    <td><?= e($unit['unit_type']) ?></td>
+                    <td><?= unitStatusBadge((string) $unit['status']) ?></td>
+                </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+<?php endif; ?>
+
+<div class="card">
+    <div class="card-header">
+        <h3>Izin RBAC Aktif (<?= count($activePerms) ?> Izin)</h3>
+        <?= roleBadge((string) $user['role_slug'], (string) $user['role_name']) ?>
+    </div>
+    <div class="card-body">
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <?php foreach (array_keys($activePerms) as $slug): ?>
+                <span class="badge badge-slate" style="font-family:monospace;"><?= e($slug) ?></span>
+            <?php endforeach; ?>
+        </div>
+    </div>
+</div>
+
+<?php require dirname(__DIR__, 2) . '/views/layouts/footer.php'; ?>

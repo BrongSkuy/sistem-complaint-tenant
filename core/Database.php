@@ -1,0 +1,303 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Dual-Driver Database Abstraction (0 external dependencies).
+ * - Mode Live (Vercel): Turso HTTP Pipeline API v2 (/v2/pipeline) via cURL
+ * - Mode Lokal (XAMPP / Pengujian Dosen): MySQL via PDO Prepared Statements
+ */
+class Database
+{
+    private static ?self $instance = null;
+    private string $driver;
+    private ?PDO $pdo = null;
+    private string $tursoEndpoint = '';
+    private string $tursoToken = '';
+
+    private function __construct(array $config)
+    {
+        $this->driver = $config['driver'] ?? 'mysql';
+
+        if ($this->driver === 'turso') {
+            $rawUrl = rtrim((string) ($config['turso']['url'] ?? ''), '/');
+            $httpUrl = preg_replace('#^(libsql|turso)://#i', 'https://', $rawUrl);
+            $this->tursoEndpoint = $httpUrl . '/v2/pipeline';
+            $this->tursoToken = (string) ($config['turso']['token'] ?? '');
+            if ($this->tursoEndpoint === '/v2/pipeline' || $this->tursoToken === '') {
+                throw new RuntimeException('Konfigurasi TURSO_DATABASE_URL / TURSO_AUTH_TOKEN tidak lengkap.');
+            }
+            return;
+        }
+
+        // Mode MySQL PDO
+        $m = $config['mysql'];
+        $dsn = sprintf(
+            'mysql:host=%s;port=%d;dbname=%s;charset=%s',
+            $m['host'],
+            $m['port'],
+            $m['dbname'],
+            $m['charset'] ?? 'utf8mb4'
+        );
+
+        $options = [
+            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES   => false,
+        ];
+
+        if (!empty($m['ssl'])) {
+            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = false;
+        }
+
+        $this->pdo = new PDO($dsn, $m['user'], $m['pass'], $options);
+    }
+
+    public static function getInstance(): self
+    {
+        if (self::$instance === null) {
+            $config = require dirname(__DIR__) . '/config/database.php';
+            self::$instance = new self($config);
+        }
+        return self::$instance;
+    }
+
+    public function driverName(): string
+    {
+        return $this->driver;
+    }
+
+    /**
+     * Menjalankan SELECT dan mengembalikan array baris asosiatif.
+     */
+    public function query(string $sql, array $params = []): array
+    {
+        if ($this->driver === 'turso') {
+            $res = $this->tursoPipeline([['sql' => $sql, 'params' => $params]]);
+            return $this->parseTursoRows($res[0]);
+        }
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Mengembalikan 1 baris pertama atau null.
+     */
+    public function fetchOne(string $sql, array $params = []): ?array
+    {
+        $rows = $this->query($sql, $params);
+        return $rows[0] ?? null;
+    }
+
+    /**
+     * Mengembalikan nilai kolom pertama dari baris pertama.
+     */
+    public function fetchColumn(string $sql, array $params = [])
+    {
+        $row = $this->fetchOne($sql, $params);
+        if ($row === null) {
+            return null;
+        }
+        return reset($row);
+    }
+
+    /**
+     * Menjalankan UPDATE / DELETE / DDL dan mengembalikan jumlah baris terdampak.
+     */
+    public function execute(string $sql, array $params = []): int
+    {
+        if ($this->driver === 'turso') {
+            $res = $this->tursoPipeline([
+                ['sql' => 'PRAGMA foreign_keys = ON', 'params' => []],
+                ['sql' => $sql, 'params' => $params],
+            ]);
+            return (int) ($res[1]['affected_row_count'] ?? 0);
+        }
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->rowCount();
+    }
+
+    /**
+     * Menjalankan INSERT dan mengembalikan ID terakhir (int).
+     */
+    public function insert(string $sql, array $params = []): int
+    {
+        if ($this->driver === 'turso') {
+            $res = $this->tursoPipeline([
+                ['sql' => 'PRAGMA foreign_keys = ON', 'params' => []],
+                ['sql' => $sql, 'params' => $params],
+            ]);
+            return (int) ($res[1]['last_insert_rowid'] ?? 0);
+        }
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    /**
+     * Menjalankan sekumpulan pernyataan SQL secara atomik (transaksi).
+     * @param array<int, array{sql: string, params?: array}> $statements
+     */
+    public function executeBatch(array $statements): void
+    {
+        if (empty($statements)) {
+            return;
+        }
+
+        if ($this->driver === 'turso') {
+            $pipeline = [
+                ['sql' => 'PRAGMA foreign_keys = ON', 'params' => []],
+                ['sql' => 'BEGIN', 'params' => []],
+            ];
+            foreach ($statements as $st) {
+                $pipeline[] = [
+                    'sql'    => $st['sql'],
+                    'params' => $st['params'] ?? [],
+                ];
+            }
+            $pipeline[] = ['sql' => 'COMMIT', 'params' => []];
+            $this->tursoPipeline($pipeline);
+            return;
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            foreach ($statements as $st) {
+                $stmt = $this->pdo->prepare($st['sql']);
+                $stmt->execute($st['params'] ?? []);
+            }
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Mengirim batch request ke Turso HTTP Pipeline API v2.
+     */
+    private function tursoPipeline(array $statements): array
+    {
+        if (!function_exists('curl_init')) {
+            throw new RuntimeException('Ekstensi PHP cURL dibutuhkan untuk koneksi Turso.');
+        }
+
+        $requests = [];
+        foreach ($statements as $st) {
+            $stmtObj = ['sql' => $st['sql']];
+            if (!empty($st['params'])) {
+                $stmtObj['args'] = array_map([$this, 'encodeTursoArg'], array_values($st['params']));
+            }
+            $requests[] = [
+                'type' => 'execute',
+                'stmt' => $stmtObj,
+            ];
+        }
+        $requests[] = ['type' => 'close'];
+
+        $payload = json_encode(['requests' => $requests], JSON_UNESCAPED_UNICODE);
+        if ($payload === false) {
+            throw new RuntimeException('Gagal mengkodekan payload JSON Turso.');
+        }
+
+        $ch = curl_init($this->tursoEndpoint);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $payload,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT        => 25,
+            CURLOPT_HTTPHEADER     => [
+                'Authorization: Bearer ' . $this->tursoToken,
+                'Content-Type: application/json',
+            ],
+        ]);
+
+        // Dukungan CA bundle lokal Windows XAMPP jika tersedia atau fallback SSL
+        $skipVerify = filter_var(getenv('TURSO_SKIP_SSL_VERIFY') ?: false, FILTER_VALIDATE_BOOLEAN);
+        if ($skipVerify) {
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+        }
+
+        $raw = curl_exec($ch);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+
+        if ($raw === false) {
+            throw new RuntimeException('Koneksi ke Turso gagal: ' . $curlErr);
+        }
+
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded) || $httpCode >= 400) {
+            $msg = is_array($decoded) ? ($decoded['error'] ?? json_encode($decoded)) : substr($raw, 0, 300);
+            throw new RuntimeException("Turso HTTP {$httpCode}: {$msg}");
+        }
+
+        $results = [];
+        foreach ($decoded['results'] ?? [] as $item) {
+            if (($item['type'] ?? '') === 'error') {
+                $errMsg = $item['error']['message'] ?? 'Unknown Turso SQL error';
+                throw new RuntimeException('Turso SQL Error: ' . $errMsg);
+            }
+            if (($item['response']['type'] ?? '') === 'execute') {
+                $results[] = $item['response']['result'] ?? [];
+            }
+        }
+        return $results;
+    }
+
+    private function encodeTursoArg($val): array
+    {
+        if ($val === null) {
+            return ['type' => 'null'];
+        }
+        if (is_bool($val)) {
+            return ['type' => 'integer', 'value' => $val ? '1' : '0'];
+        }
+        if (is_int($val)) {
+            return ['type' => 'integer', 'value' => (string) $val];
+        }
+        if (is_float($val)) {
+            return ['type' => 'float', 'value' => $val];
+        }
+        return ['type' => 'text', 'value' => (string) $val];
+    }
+
+    private function parseTursoRows(array $result): array
+    {
+        $cols = $result['cols'] ?? [];
+        $rawRows = $result['rows'] ?? [];
+        $parsed = [];
+
+        foreach ($rawRows as $row) {
+            $assoc = [];
+            foreach ($cols as $idx => $col) {
+                $colName = $col['name'] ?? (string) $idx;
+                $cell = $row[$idx] ?? ['type' => 'null'];
+                $type = $cell['type'] ?? 'null';
+
+                if ($type === 'null') {
+                    $assoc[$colName] = null;
+                } elseif ($type === 'integer') {
+                    $assoc[$colName] = (int) $cell['value'];
+                } elseif ($type === 'float') {
+                    $assoc[$colName] = (float) $cell['value'];
+                } elseif ($type === 'blob') {
+                    $assoc[$colName] = base64_decode((string) ($cell['base64'] ?? ''));
+                } else {
+                    $assoc[$colName] = (string) ($cell['value'] ?? '');
+                }
+            }
+            $parsed[] = $assoc;
+        }
+        return $parsed;
+    }
+}
