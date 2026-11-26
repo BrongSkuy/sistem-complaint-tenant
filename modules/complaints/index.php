@@ -48,14 +48,21 @@ if ($categoryId > 0) {
 
 $whereSql = empty($where) ? '' : 'WHERE ' . implode(' AND ', $where);
 
-$total = (int) $db->fetchColumn(
-    "SELECT COUNT(*)
-     FROM complaints c
-     INNER JOIN units u ON u.id = c.unit_id
-     INNER JOIN users t ON t.id = c.tenant_id
-     {$whereSql}",
-    $params
-);
+[$cntRows, $categories] = $db->queryBatch([
+    [
+        'sql'    => "SELECT COUNT(*) AS cnt
+                     FROM complaints c
+                     INNER JOIN units u ON u.id = c.unit_id
+                     INNER JOIN users t ON t.id = c.tenant_id
+                     {$whereSql}",
+        'params' => $params,
+    ],
+    [
+        'sql'    => 'SELECT id, name FROM complaint_categories ORDER BY name ASC',
+        'params' => [],
+    ],
+]);
+$total = (int) ($cntRows[0]['cnt'] ?? 0);
 
 $meta = paginateMeta($total, $currentPage, $perPage);
 $listParams = array_merge($params, [$meta['per_page'], $meta['offset']]);
@@ -73,8 +80,6 @@ $complaints = $db->query(
      LIMIT ? OFFSET ?",
     $listParams
 );
-
-$categories = $db->query('SELECT id, name FROM complaint_categories ORDER BY name ASC');
 
 $pageTitle = 'Tiket Complaint Tenant';
 require dirname(__DIR__, 2) . '/views/layouts/header.php';

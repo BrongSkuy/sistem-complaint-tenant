@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Dual-Driver Database Abstraction (0 external dependencies).
- * - Mode Live (Vercel): Turso HTTP Pipeline API v2 (/v2/pipeline) via cURL
+ * - Mode Live (Vercel): Turso HTTP Pipeline API v2 (/v2/pipeline) via persistent cURL Keep-Alive + queryBatch()
  * - Mode Lokal (XAMPP / Pengujian Dosen): MySQL via PDO Prepared Statements
  */
 class Database
@@ -13,6 +13,8 @@ class Database
     private ?PDO $pdo = null;
     private string $tursoEndpoint = '';
     private string $tursoToken = '';
+    /** @var resource|\CurlHandle|null */
+    private $curlHandle = null;
 
     private function __construct(array $config)
     {
@@ -52,6 +54,14 @@ class Database
         $this->pdo = new PDO($dsn, $m['user'], $m['pass'], $options);
     }
 
+    public function __destruct()
+    {
+        if ($this->curlHandle !== null) {
+            @curl_close($this->curlHandle);
+            $this->curlHandle = null;
+        }
+    }
+
     public static function getInstance(): self
     {
         if (self::$instance === null) {
@@ -79,6 +89,40 @@ class Database
         $stmt = $this->pdo->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll();
+    }
+
+    /**
+     * Menjalankan banyak SELECT sekaligus dalam 1 HTTP round-trip pada Turso
+     * (dan eksekusi berurutan pada PDO MySQL) untuk performa optimal.
+     * @param array<int, array{sql: string, params?: array}> $queries
+     * @return array<int, array<int, array<string, mixed>>>
+     */
+    public function queryBatch(array $queries): array
+    {
+        if (empty($queries)) {
+            return [];
+        }
+
+        if ($this->driver === 'turso') {
+            $stmts = [];
+            foreach ($queries as $q) {
+                $stmts[] = ['sql' => $q['sql'], 'params' => $q['params'] ?? []];
+            }
+            $rawResults = $this->tursoPipeline($stmts);
+            $out = [];
+            foreach ($rawResults as $res) {
+                $out[] = $this->parseTursoRows($res);
+            }
+            return $out;
+        }
+
+        $out = [];
+        foreach ($queries as $q) {
+            $stmt = $this->pdo->prepare($q['sql']);
+            $stmt->execute($q['params'] ?? []);
+            $out[] = $stmt->fetchAll();
+        }
+        return $out;
     }
 
     /**
@@ -180,7 +224,7 @@ class Database
     }
 
     /**
-     * Mengirim batch request ke Turso HTTP Pipeline API v2.
+     * Mengirim batch request ke Turso HTTP Pipeline API v2 menggunakan koneksi cURL persisten (HTTP/2 Keep-Alive).
      */
     private function tursoPipeline(array $statements): array
     {
@@ -206,32 +250,42 @@ class Database
             throw new RuntimeException('Gagal mengkodekan payload JSON Turso.');
         }
 
-        $ch = curl_init($this->tursoEndpoint);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $payload,
-            CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_TIMEOUT        => 25,
-            CURLOPT_HTTPHEADER     => [
-                'Authorization: Bearer ' . $this->tursoToken,
-                'Content-Type: application/json',
-            ],
-        ]);
-
-        // Dukungan CA bundle lokal Windows XAMPP jika tersedia atau fallback SSL
-        $skipVerify = filter_var(getenv('TURSO_SKIP_SSL_VERIFY') ?: false, FILTER_VALIDATE_BOOLEAN);
-        if ($skipVerify) {
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+        if ($this->curlHandle === null) {
+            $ch = curl_init($this->tursoEndpoint);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST           => true,
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT        => 25,
+                CURLOPT_TCP_KEEPALIVE  => 1,
+                CURLOPT_FORBID_REUSE   => false,
+                CURLOPT_HTTPHEADER     => [
+                    'Authorization: Bearer ' . $this->tursoToken,
+                    'Content-Type: application/json',
+                    'Connection: keep-alive',
+                ],
+            ]);
+            if (defined('CURL_HTTP_VERSION_2TLS')) {
+                curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS);
+            }
+            $skipVerify = filter_var(getenv('TURSO_SKIP_SSL_VERIFY') ?: false, FILTER_VALIDATE_BOOLEAN);
+            if ($skipVerify) {
+                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+                curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+            }
+            $this->curlHandle = $ch;
         }
 
-        $raw = curl_exec($ch);
-        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErr = curl_error($ch);
-        curl_close($ch);
+        curl_setopt($this->curlHandle, CURLOPT_POSTFIELDS, $payload);
+
+        $raw = curl_exec($this->curlHandle);
+        $httpCode = (int) curl_getinfo($this->curlHandle, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($this->curlHandle);
 
         if ($raw === false) {
+            // Reset handle jika koneksi terputus
+            @curl_close($this->curlHandle);
+            $this->curlHandle = null;
             throw new RuntimeException('Koneksi ke Turso gagal: ' . $curlErr);
         }
 

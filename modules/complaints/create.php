@@ -66,6 +66,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$unitRow) $errors[] = 'Unit yang dipilih tidak ditemukan.';
     if (!$catRow) $errors[] = 'Kategori yang dipilih tidak ditemukan.';
 
+    // Proteksi IDOR: Tenant hanya boleh membuat keluhan untuk unit miliknya sendiri
+    if ($unitRow && !$canViewAll) {
+        $ownedCount = (int) $db->fetchColumn('SELECT COUNT(*) FROM units WHERE tenant_user_id = ?', [(int) $user['id']]);
+        $isOwnedUnit = (int) ($unitRow['tenant_user_id'] ?? 0) === (int) $user['id'];
+        if ($ownedCount > 0 && !$isOwnedUnit) {
+            Logger::log('access_denied', 'complaints', (int) $unitRow['id'], "Upaya IDOR: Tenant {$user['full_name']} mencoba membuat tiket untuk unit bukan miliknya ({$unitRow['unit_code']}).");
+            http_response_code(403);
+            $requiredPermission = 'complaints.view_all';
+            require dirname(__DIR__, 2) . '/views/layouts/403.php';
+            exit;
+        }
+    }
+
     // Validasi awal file sebelum insert agar tidak membuat tiket gagal
     $hasUpload = isset($_FILES['photo_before']) && ($_FILES['photo_before']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
     if ($hasUpload && empty($errors)) {

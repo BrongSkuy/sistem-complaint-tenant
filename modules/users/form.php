@@ -8,13 +8,26 @@ $isEdit = $id > 0;
 
 RBAC::requirePermission($isEdit ? 'users.edit' : 'users.create');
 
-$targetUser = $isEdit ? $db->fetchOne('SELECT * FROM users WHERE id = ?', [$id]) : null;
+$targetUser = $isEdit ? $db->fetchOne('SELECT u.*, r.slug AS role_slug FROM users u INNER JOIN roles r ON r.id = u.role_id WHERE u.id = ?', [$id]) : null;
 if ($isEdit && !$targetUser) {
     flash('error', 'Pengguna tidak ditemukan.');
     redirect(url('users'));
 }
 
-$roles = $db->query('SELECT id, name, slug FROM roles ORDER BY id ASC');
+$isSuperAdmin = ($currentUser['role_slug'] ?? '') === 'super_admin';
+
+// Proteksi eskalasi hak akses: non-Super Admin tidak boleh mengedit akun Super Admin
+if ($isEdit && !$isSuperAdmin && ($targetUser['role_slug'] ?? '') === 'super_admin') {
+    Logger::log('access_denied', 'users', $id, "Upaya akses edit akun Super Admin oleh {$currentUser['full_name']} ({$currentUser['role_name']}).");
+    http_response_code(403);
+    $requiredPermission = 'super_admin';
+    require dirname(__DIR__, 2) . '/views/layouts/403.php';
+    exit;
+}
+
+$roles = $isSuperAdmin
+    ? $db->query('SELECT id, name, slug FROM roles ORDER BY id ASC')
+    : $db->query("SELECT id, name, slug FROM roles WHERE slug != 'super_admin' ORDER BY id ASC");
 $errors = [];
 $old = [
     'full_name' => $targetUser['full_name'] ?? '',
@@ -42,6 +55,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if (!filter_var($old['email'], FILTER_VALIDATE_EMAIL)) $errors[] = 'Format email tidak valid.';
     if ($old['role_id'] <= 0) $errors[] = 'Role wajib dipilih.';
+    if (!$isSuperAdmin && $old['role_id'] > 0) {
+        $chosenRoleSlug = $db->fetchColumn('SELECT slug FROM roles WHERE id = ?', [$old['role_id']]);
+        if ($chosenRoleSlug === 'super_admin') {
+            $errors[] = 'Anda tidak berwenang menetapkan role Super Admin.';
+        }
+    }
     if (!$isEdit && strlen($password) < 6) $errors[] = 'Password wajib diisi minimal 6 karakter.';
     if ($isEdit && $password !== '' && strlen($password) < 6) $errors[] = 'Password baru minimal 6 karakter.';
     if ($isEdit && $id === (int) $currentUser['id'] && $old['is_active'] === 0) {

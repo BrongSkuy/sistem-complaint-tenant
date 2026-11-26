@@ -98,7 +98,10 @@ $isPage = static function (array $pages) use ($activePage): string {
         </div>
         <div class="sidebar-actions">
             <a href="<?= e(url('profile')) ?>">Profil</a>
-            <a class="logout-link" href="<?= e(url('logout')) ?>">Keluar</a>
+            <form method="post" action="<?= e(url('logout')) ?>" class="logout-form">
+                <?= CSRF::field() ?>
+                <button type="submit" class="logout-link">Keluar</button>
+            </form>
         </div>
     </div>
     <?php endif; ?>

@@ -28,8 +28,24 @@ class CSRF
         if (!self::verify()) {
             http_response_code(419);
             flash('error', 'Sesi formulir tidak valid atau telah kedaluwarsa. Silakan ulangi kembali.');
-            $back = $_SERVER['HTTP_REFERER'] ?? url('dashboard');
-            redirect($back);
+            $safeTarget = url('dashboard');
+            $ref = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+            if ($ref !== '') {
+                $parts = parse_url($ref);
+                $currentHost = (string) ($_SERVER['HTTP_HOST'] ?? '');
+                $refHost = (string) ($parts['host'] ?? '');
+                if (!empty($parts['port'])) {
+                    $refHost .= ':' . $parts['port'];
+                }
+                if (
+                    in_array(strtolower((string) ($parts['scheme'] ?? '')), ['http', 'https'], true)
+                    && $currentHost !== ''
+                    && strcasecmp($refHost, $currentHost) === 0
+                ) {
+                    $safeTarget = $ref;
+                }
+            }
+            redirect($safeTarget);
         }
     }
 }

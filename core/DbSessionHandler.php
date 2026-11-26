@@ -2,14 +2,18 @@
 declare(strict_types=1);
 
 /**
- * Custom Database Session Handler.
+ * Custom Database Session Handler dengan Dirty-Check Optimization.
  * Menjamin sesi PHP 100% persisten di Vercel Serverless (Turso)
- * maupun di XAMPP Lokal (MySQL) menggunakan tabel `user_sessions`.
+ * maupun di XAMPP Lokal (MySQL), sekaligus menghindari write ulang
+ * saat payload sesi tidak berubah untuk memangkas latensi Turso.
  */
 class DbSessionHandler implements SessionHandlerInterface
 {
     private Database $db;
     private int $ttl;
+    private ?string $loadedId = null;
+    private ?string $loadedPayload = null;
+    private int $loadedActivity = 0;
 
     public function __construct(Database $db, int $ttl = 7200)
     {
@@ -35,10 +39,19 @@ class DbSessionHandler implements SessionHandlerInterface
         try {
             $cutoff = time() - $this->ttl;
             $row = $this->db->fetchOne(
-                'SELECT payload FROM user_sessions WHERE id = ? AND last_activity >= ?',
+                'SELECT payload, last_activity FROM user_sessions WHERE id = ? AND last_activity >= ?',
                 [$id, $cutoff]
             );
-            return $row ? (string) $row['payload'] : '';
+            if ($row) {
+                $this->loadedId = (string) $id;
+                $this->loadedPayload = (string) $row['payload'];
+                $this->loadedActivity = (int) $row['last_activity'];
+                return $this->loadedPayload;
+            }
+            $this->loadedId = null;
+            $this->loadedPayload = null;
+            $this->loadedActivity = 0;
+            return '';
         } catch (Throwable $e) {
             return '';
         }
@@ -49,18 +62,23 @@ class DbSessionHandler implements SessionHandlerInterface
     {
         try {
             $now = time();
-            $exists = $this->db->fetchColumn('SELECT id FROM user_sessions WHERE id = ?', [$id]);
-            if ($exists !== null) {
-                $this->db->execute(
-                    'UPDATE user_sessions SET payload = ?, last_activity = ? WHERE id = ?',
-                    [$data, $now, $id]
-                );
-            } else {
-                $this->db->execute(
-                    'INSERT INTO user_sessions (id, payload, last_activity) VALUES (?, ?, ?)',
-                    [$id, $data, $now]
-                );
+            // Skip write DB jika payload tidak berubah & aktivitas terakhir masih < 60 detik (menghemat 2 HTTP round-trip Turso)
+            if (
+                $this->loadedId === (string) $id
+                && $this->loadedPayload === (string) $data
+                && ($now - $this->loadedActivity) < 60
+            ) {
+                return true;
             }
+
+            // 1 batch atomik (1 HTTP round-trip di Turso, transaksi di MySQL)
+            $this->db->executeBatch([
+                ['sql' => 'DELETE FROM user_sessions WHERE id = ?', 'params' => [$id]],
+                ['sql' => 'INSERT INTO user_sessions (id, payload, last_activity) VALUES (?, ?, ?)', 'params' => [$id, $data, $now]],
+            ]);
+            $this->loadedId = (string) $id;
+            $this->loadedPayload = (string) $data;
+            $this->loadedActivity = $now;
             return true;
         } catch (Throwable $e) {
             return false;
@@ -72,6 +90,9 @@ class DbSessionHandler implements SessionHandlerInterface
     {
         try {
             $this->db->execute('DELETE FROM user_sessions WHERE id = ?', [$id]);
+            $this->loadedId = null;
+            $this->loadedPayload = null;
+            $this->loadedActivity = 0;
             return true;
         } catch (Throwable $e) {
             return false;

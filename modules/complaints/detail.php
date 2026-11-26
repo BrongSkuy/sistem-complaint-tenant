@@ -183,23 +183,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$logs = $db->query(
-    'SELECT l.*, u.full_name AS author_name, r.name AS author_role
-     FROM complaint_logs l
-     LEFT JOIN users u ON u.id = l.user_id
-     LEFT JOIN roles r ON r.id = u.role_id
-     WHERE l.complaint_id = ?
-     ORDER BY l.created_at DESC, l.id DESC',
-    [$id]
-);
-
-$technicians = $db->query(
-    "SELECT u.id, u.full_name, u.phone
-     FROM users u
-     INNER JOIN roles r ON r.id = u.role_id
-     WHERE r.slug IN ('technician', 'building_manager', 'super_admin') AND u.is_active = 1
-     ORDER BY (CASE WHEN r.slug = 'technician' THEN 0 ELSE 1 END), u.full_name ASC"
-);
+[$logs, $technicians] = $db->queryBatch([
+    [
+        'sql'    => 'SELECT l.*, u.full_name AS author_name, r.name AS author_role
+                     FROM complaint_logs l
+                     LEFT JOIN users u ON u.id = l.user_id
+                     LEFT JOIN roles r ON r.id = u.role_id
+                     WHERE l.complaint_id = ?
+                     ORDER BY l.created_at DESC, l.id DESC',
+        'params' => [$id],
+    ],
+    [
+        'sql'    => "SELECT u.id, u.full_name, u.phone
+                     FROM users u
+                     INNER JOIN roles r ON r.id = u.role_id
+                     WHERE r.slug IN ('technician', 'building_manager', 'super_admin') AND u.is_active = 1
+                     ORDER BY (CASE WHEN r.slug = 'technician' THEN 0 ELSE 1 END), u.full_name ASC",
+        'params' => [],
+    ],
+]);
 
 $canEdit = can('complaints.edit') && ($canViewAll || ($isOwner && $complaint['status'] === 'open'));
 

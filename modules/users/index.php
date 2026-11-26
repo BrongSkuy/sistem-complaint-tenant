@@ -21,15 +21,20 @@ if ($roleFilter > 0) {
 }
 $whereSql = empty($where) ? '' : 'WHERE ' . implode(' AND ', $where);
 
-$users = $db->query(
-    "SELECT u.*, r.name AS role_name, r.slug AS role_slug
-     FROM users u
-     INNER JOIN roles r ON r.id = u.role_id
-     {$whereSql}
-     ORDER BY u.role_id ASC, u.full_name ASC",
-    $params
-);
-$roles = $db->query('SELECT id, name FROM roles ORDER BY id ASC');
+[$users, $roles] = $db->queryBatch([
+    [
+        'sql'    => "SELECT u.*, r.name AS role_name, r.slug AS role_slug
+                     FROM users u
+                     INNER JOIN roles r ON r.id = u.role_id
+                     {$whereSql}
+                     ORDER BY u.role_id ASC, u.full_name ASC",
+        'params' => $params,
+    ],
+    [
+        'sql'    => 'SELECT id, name FROM roles ORDER BY id ASC',
+        'params' => [],
+    ],
+]);
 
 $pageTitle = 'Manajemen Pengguna';
 require dirname(__DIR__, 2) . '/views/layouts/header.php';

@@ -38,9 +38,16 @@ if (($_GET['export'] ?? '') === 'csv') {
     header('Content-Disposition: attachment; filename="Laporan_Complaint_Tenant_' . date('Ymd_His') . '.csv"');
     $out = fopen('php://output', 'w');
     fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
+    $csvSafe = static function ($val): string {
+        $s = (string) ($val ?? '');
+        if ($s !== '' && in_array($s[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'" . $s;
+        }
+        return $s;
+    };
     fputcsv($out, ['Nomor Tiket', 'Tanggal Lapor', 'Unit', 'Kategori', 'Pelapor', 'Teknisi', 'Judul Keluhan', 'Prioritas', 'Status', 'Batas SLA', 'Waktu Selesai', 'Rating']);
     foreach ($rows as $r) {
-        fputcsv($out, [
+        fputcsv($out, array_map($csvSafe, [
             $r['ticket_number'],
             $r['created_at'],
             $r['unit_code'],
@@ -53,7 +60,7 @@ if (($_GET['export'] ?? '') === 'csv') {
             $r['due_at'] ?? '-',
             $r['resolved_at'] ?? '-',
             $r['rating'] ?? '-',
-        ]);
+        ]));
     }
     fclose($out);
     exit;

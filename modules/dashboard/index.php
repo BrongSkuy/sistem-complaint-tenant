@@ -15,11 +15,49 @@ if (!$canViewAll) {
     $scopeParams = [(int) $user['id'], (int) $user['id']];
 }
 
-// Statistik per status
-$statusRows = $db->query(
-    "SELECT c.status, COUNT(*) AS total FROM complaints c {$scopeWhere} GROUP BY c.status",
-    $scopeParams
-);
+$ratingSql = $scopeWhere === ''
+    ? 'SELECT AVG(rating) AS avg_rating, COUNT(rating) AS rated_cnt FROM complaints WHERE rating IS NOT NULL'
+    : "SELECT AVG(c.rating) AS avg_rating, COUNT(c.rating) AS rated_cnt FROM complaints c {$scopeWhere} AND c.rating IS NOT NULL";
+
+// Gabungkan seluruh 8 query dashboard ke dalam 1 HTTP pipeline round-trip (optimal untuk Turso & MySQL)
+[$statusRows, $ratingRows, $catRows, $recentComplaints, $announcements, $unitCntRows, $userCntRows, $roleCntRows] = $db->queryBatch([
+    ['sql' => "SELECT c.status, COUNT(*) AS total FROM complaints c {$scopeWhere} GROUP BY c.status", 'params' => $scopeParams],
+    ['sql' => $ratingSql, 'params' => $scopeParams],
+    [
+        'sql'    => "SELECT cat.name, COUNT(c.id) AS total
+                     FROM complaint_categories cat
+                     LEFT JOIN complaints c ON c.category_id = cat.id " . ($canViewAll ? '' : 'AND (c.tenant_id = ? OR c.assigned_to = ?)') . "
+                     GROUP BY cat.id, cat.name
+                     ORDER BY total DESC, cat.name ASC",
+        'params' => $canViewAll ? [] : [(int) $user['id'], (int) $user['id']],
+    ],
+    [
+        'sql'    => "SELECT c.id, c.ticket_number, c.title, c.priority, c.status, c.due_at, c.created_at,
+                            u.unit_code, cat.name AS category_name, t.full_name AS tenant_name, tech.full_name AS tech_name
+                     FROM complaints c
+                     INNER JOIN units u ON u.id = c.unit_id
+                     INNER JOIN complaint_categories cat ON cat.id = c.category_id
+                     INNER JOIN users t ON t.id = c.tenant_id
+                     LEFT JOIN users tech ON tech.id = c.assigned_to
+                     {$scopeWhere}
+                     ORDER BY c.created_at DESC
+                     LIMIT 6",
+        'params' => $scopeParams,
+    ],
+    [
+        'sql'    => 'SELECT a.*, u.full_name AS creator_name
+                     FROM announcements a
+                     LEFT JOIN users u ON u.id = a.created_by
+                     WHERE a.is_published = 1
+                     ORDER BY a.start_date DESC, a.id DESC
+                     LIMIT 4',
+        'params' => [],
+    ],
+    ['sql' => 'SELECT COUNT(*) AS cnt FROM units', 'params' => []],
+    ['sql' => 'SELECT COUNT(*) AS cnt FROM users WHERE is_active = 1', 'params' => []],
+    ['sql' => 'SELECT COUNT(*) AS cnt FROM roles', 'params' => []],
+]);
+
 $counts = [
     'open'        => 0,
     'assigned'    => 0,
@@ -41,53 +79,13 @@ foreach ($statusRows as $sr) {
 $activeOpen = $counts['open'] + $counts['assigned'] + $counts['in_progress'];
 $doneCount = $counts['resolved'] + $counts['closed'];
 
-// Rata-rata rating
-$ratingSql = $scopeWhere === ''
-    ? 'SELECT AVG(rating) AS avg_rating, COUNT(rating) AS rated_cnt FROM complaints WHERE rating IS NOT NULL'
-    : "SELECT AVG(c.rating) AS avg_rating, COUNT(c.rating) AS rated_cnt FROM complaints c {$scopeWhere} AND c.rating IS NOT NULL";
-$ratingRow = $db->fetchOne($ratingSql, $scopeParams);
+$ratingRow = $ratingRows[0] ?? null;
 $avgRating = $ratingRow && $ratingRow['avg_rating'] !== null ? round((float) $ratingRow['avg_rating'], 1) : 0.0;
 $ratedCnt = (int) ($ratingRow['rated_cnt'] ?? 0);
 
-// Statistik per kategori untuk grafik
-$catRows = $db->query(
-    "SELECT cat.name, COUNT(c.id) AS total
-     FROM complaint_categories cat
-     LEFT JOIN complaints c ON c.category_id = cat.id " . ($canViewAll ? '' : 'AND (c.tenant_id = ? OR c.assigned_to = ?)') . "
-     GROUP BY cat.id, cat.name
-     ORDER BY total DESC, cat.name ASC",
-    $canViewAll ? [] : [(int) $user['id'], (int) $user['id']]
-);
-
-// Tiket terbaru
-$recentComplaints = $db->query(
-    "SELECT c.id, c.ticket_number, c.title, c.priority, c.status, c.due_at, c.created_at,
-            u.unit_code, cat.name AS category_name, t.full_name AS tenant_name, tech.full_name AS tech_name
-     FROM complaints c
-     INNER JOIN units u ON u.id = c.unit_id
-     INNER JOIN complaint_categories cat ON cat.id = c.category_id
-     INNER JOIN users t ON t.id = c.tenant_id
-     LEFT JOIN users tech ON tech.id = c.assigned_to
-     {$scopeWhere}
-     ORDER BY c.created_at DESC
-     LIMIT 6",
-    $scopeParams
-);
-
-// Pengumuman aktif
-$announcements = $db->query(
-    'SELECT a.*, u.full_name AS creator_name
-     FROM announcements a
-     LEFT JOIN users u ON u.id = a.created_by
-     WHERE a.is_published = 1
-     ORDER BY a.start_date DESC, a.id DESC
-     LIMIT 4'
-);
-
-// Ringkasan entitas sistem untuk admin/manager
-$totalUnits = (int) $db->fetchColumn('SELECT COUNT(*) FROM units');
-$totalUsers = (int) $db->fetchColumn('SELECT COUNT(*) FROM users WHERE is_active = 1');
-$totalRoles = (int) $db->fetchColumn('SELECT COUNT(*) FROM roles');
+$totalUnits = (int) ($unitCntRows[0]['cnt'] ?? 0);
+$totalUsers = (int) ($userCntRows[0]['cnt'] ?? 0);
+$totalRoles = (int) ($roleCntRows[0]['cnt'] ?? 0);
 
 $pageTitle = 'Dashboard';
 require dirname(__DIR__, 2) . '/views/layouts/header.php';
@@ -286,8 +284,8 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
         }
     });
 
-    const catLabels = <?= json_encode(array_map(static fn($r) => (string) $r['name'], $catRows)) ?>;
-    const catValues = <?= json_encode(array_map(static fn($r) => (int) $r['total'], $catRows)) ?>;
+    const catLabels = <?= json_encode(array_map(static fn($r) => (string) $r['name'], $catRows), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+    const catValues = <?= json_encode(array_map(static fn($r) => (int) $r['total'], $catRows), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
 
     new Chart(document.getElementById('categoryChart'), {
         type: 'bar',

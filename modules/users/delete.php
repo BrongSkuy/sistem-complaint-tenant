@@ -16,9 +16,15 @@ if ($id === (int) $currentUser['id']) {
 }
 
 $db = Database::getInstance();
-$usr = $db->fetchOne('SELECT id, full_name, email FROM users WHERE id = ?', [$id]);
+$usr = $db->fetchOne('SELECT u.id, u.full_name, u.email, r.slug AS role_slug FROM users u INNER JOIN roles r ON r.id = u.role_id WHERE u.id = ?', [$id]);
 if (!$usr) {
     flash('error', 'Pengguna tidak ditemukan.');
+    redirect(url('users'));
+}
+
+if (($currentUser['role_slug'] ?? '') !== 'super_admin' && ($usr['role_slug'] ?? '') === 'super_admin') {
+    Logger::log('access_denied', 'users', $id, "Upaya hapus akun Super Admin oleh {$currentUser['full_name']}.");
+    flash('error', 'Anda tidak berwenang menghapus akun Super Admin.');
     redirect(url('users'));
 }
 

@@ -31,6 +31,15 @@ class Auth
         session_start();
     }
 
+    private static function clientIp(): string
+    {
+        $ip = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        if (str_contains((string) $ip, ',')) {
+            $ip = trim(explode(',', (string) $ip)[0]);
+        }
+        return substr((string) $ip, 0, 45);
+    }
+
     public static function attempt(string $identifier, string $password): array
     {
         $identifier = trim($identifier);
@@ -39,15 +48,31 @@ class Auth
         }
 
         $db = Database::getInstance();
-        $user = $db->fetchOne(
-            'SELECT u.*, r.name AS role_name, r.slug AS role_slug
-             FROM users u
-             INNER JOIN roles r ON r.id = u.role_id
-             WHERE LOWER(u.email) = LOWER(?) OR LOWER(u.username) = LOWER(?)
-             LIMIT 1',
-            [$identifier, $identifier]
-        );
+        $ip = self::clientIp();
+        $windowStart = date('Y-m-d H:i:s', time() - 600); // 10 menit terakhir
 
+        // Gabungkan pengecekan rate-limit + pencarian user dalam 1 batch query
+        [$failRows, $userRows] = $db->queryBatch([
+            [
+                'sql'    => "SELECT COUNT(*) AS cnt FROM activity_logs WHERE action = 'login_failed' AND ip_address = ? AND created_at >= ?",
+                'params' => [$ip, $windowStart],
+            ],
+            [
+                'sql'    => 'SELECT u.*, r.name AS role_name, r.slug AS role_slug
+                             FROM users u
+                             INNER JOIN roles r ON r.id = u.role_id
+                             WHERE LOWER(u.email) = LOWER(?) OR LOWER(u.username) = LOWER(?)
+                             LIMIT 1',
+                'params' => [$identifier, $identifier],
+            ],
+        ]);
+
+        $recentFails = (int) ($failRows[0]['cnt'] ?? 0);
+        if ($recentFails >= 10) {
+            return ['ok' => false, 'error' => 'Terlalu banyak percobaan login gagal dari IP Anda. Silakan tunggu 10 menit sebelum mencoba kembali.'];
+        }
+
+        $user = $userRows[0] ?? null;
         if (!$user || !password_verify($password, (string) $user['password_hash'])) {
             Logger::log('login_failed', 'auth', null, 'Percobaan login gagal untuk identitas: ' . $identifier, null);
             return ['ok' => false, 'error' => 'Email/username atau password salah.'];
@@ -61,11 +86,17 @@ class Auth
         $_SESSION['user_id'] = (int) $user['id'];
         $_SESSION['logged_in_at'] = time();
 
-        $db->execute('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?', [now(), now(), (int) $user['id']]);
+        $ts = now();
+        $db->executeBatch([
+            ['sql' => 'UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?', 'params' => [$ts, $ts, (int) $user['id']]],
+            [
+                'sql'    => 'INSERT INTO activity_logs (user_id, action, module, target_id, description, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                'params' => [(int) $user['id'], 'login', 'auth', (int) $user['id'], 'Login berhasil sebagai ' . $user['full_name'] . ' (' . $user['role_name'] . ')', $ip, $ts],
+            ],
+        ]);
         self::$cachedUser = $user;
         self::$loaded = true;
 
-        Logger::log('login', 'auth', (int) $user['id'], 'Login berhasil sebagai ' . $user['full_name'] . ' (' . $user['role_name'] . ')', (int) $user['id']);
         return ['ok' => true, 'user' => $user];
     }
 
@@ -81,23 +112,38 @@ class Auth
             return null;
         }
 
+        $uid = (int) $_SESSION['user_id'];
         $db = Database::getInstance();
-        $user = $db->fetchOne(
-            'SELECT u.id, u.role_id, u.full_name, u.username, u.email, u.phone, u.is_active, u.last_login_at, u.created_at,
-                    r.name AS role_name, r.slug AS role_slug
-             FROM users u
-             INNER JOIN roles r ON r.id = u.role_id
-             WHERE u.id = ? AND u.is_active = 1
-             LIMIT 1',
-            [(int) $_SESSION['user_id']]
-        );
 
+        // Muat profil user + seluruh izin RBAC role-nya dalam 1 single HTTP round-trip
+        [$userRows, $permRows] = $db->queryBatch([
+            [
+                'sql'    => 'SELECT u.id, u.role_id, u.full_name, u.username, u.email, u.phone, u.is_active, u.last_login_at, u.created_at,
+                                    r.name AS role_name, r.slug AS role_slug
+                             FROM users u
+                             INNER JOIN roles r ON r.id = u.role_id
+                             WHERE u.id = ? AND u.is_active = 1
+                             LIMIT 1',
+                'params' => [$uid],
+            ],
+            [
+                'sql'    => 'SELECT p.slug
+                             FROM users u
+                             INNER JOIN role_permissions rp ON rp.role_id = u.role_id
+                             INNER JOIN permissions p ON p.id = rp.permission_id
+                             WHERE u.id = ? AND u.is_active = 1',
+                'params' => [$uid],
+            ],
+        ]);
+
+        $user = $userRows[0] ?? null;
         if (!$user) {
             unset($_SESSION['user_id']);
             self::$cachedUser = null;
             return null;
         }
 
+        RBAC::primeRolePermissions((int) $user['role_id'], $permRows);
         self::$cachedUser = $user;
         return $user;
     }

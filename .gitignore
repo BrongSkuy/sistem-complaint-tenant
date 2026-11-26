@@ -1,6 +1,10 @@
 .env
 .env.local
 .vercel
+submission/
+token turso.txt
+*token*.txt
+*.secret
 docs/screenshots/*.tmp
 *.log
 .DS_Store

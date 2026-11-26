@@ -34,6 +34,17 @@ class RBAC
         return $map;
     }
 
+    public static function primeRolePermissions(int $roleId, array $rows): void
+    {
+        $map = [];
+        foreach ($rows as $row) {
+            if (!empty($row['slug'])) {
+                $map[(string) $row['slug']] = true;
+            }
+        }
+        self::$cache[$roleId] = $map;
+    }
+
     public static function hasPermission(string $slug): bool
     {
         $user = Auth::user();

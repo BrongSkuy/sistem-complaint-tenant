@@ -4,14 +4,18 @@ declare(strict_types=1);
 RBAC::requirePermission('roles.view');
 
 $db = Database::getInstance();
-$totalPerms = (int) $db->fetchColumn('SELECT COUNT(*) FROM permissions');
-$roles = $db->query(
-    'SELECT r.*,
-            (SELECT COUNT(*) FROM users u WHERE u.role_id = r.id) AS user_count,
-            (SELECT COUNT(*) FROM role_permissions rp WHERE rp.role_id = r.id) AS perm_count
-     FROM roles r
-     ORDER BY r.id ASC'
-);
+[$permCntRows, $roles] = $db->queryBatch([
+    ['sql' => 'SELECT COUNT(*) AS cnt FROM permissions', 'params' => []],
+    [
+        'sql'    => 'SELECT r.*,
+                            (SELECT COUNT(*) FROM users u WHERE u.role_id = r.id) AS user_count,
+                            (SELECT COUNT(*) FROM role_permissions rp WHERE rp.role_id = r.id) AS perm_count
+                     FROM roles r
+                     ORDER BY r.id ASC',
+        'params' => [],
+    ],
+]);
+$totalPerms = (int) ($permCntRows[0]['cnt'] ?? 0);
 
 $pageTitle = 'Role & Pengelolaan RBAC';
 require dirname(__DIR__, 2) . '/views/layouts/header.php';

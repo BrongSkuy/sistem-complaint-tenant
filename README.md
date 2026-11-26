@@ -9,6 +9,7 @@ Dirancang dengan arsitektur **Dual-Driver** sehingga berjalan stabil di **Vercel
 > - **NIM:** `231011402539`
 > - **Kelas:** `07TPLE001`
 > - **Topik:** Rancangan Aplikasi Sistem Informasi Complaint Tenant
+> - **Live Demo (Vercel + Turso):** https://sistem-complaint-tenant.vercel.app/
 
 ---
 

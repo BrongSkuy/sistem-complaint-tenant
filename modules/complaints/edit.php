@@ -49,6 +49,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (mb_strlen($old['title']) < 5) $errors[] = 'Judul minimal 5 karakter.';
     if (mb_strlen($old['description']) < 10) $errors[] = 'Deskripsi minimal 10 karakter.';
 
+    // Proteksi IDOR: Tenant tidak boleh memindahkan tiket ke unit milik tenant lain
+    if (empty($errors) && !$canViewAll) {
+        $targetUnit = $db->fetchOne('SELECT id, unit_code, tenant_user_id FROM units WHERE id = ?', [$old['unit_id']]);
+        if (!$targetUnit || ((int) ($targetUnit['tenant_user_id'] ?? 0) !== (int) $user['id'] && (int) $targetUnit['id'] !== (int) $complaint['unit_id'])) {
+            Logger::log('access_denied', 'complaints', $id, "Upaya IDOR edit unit_id={$old['unit_id']} pada tiket #{$id} oleh {$user['full_name']}.");
+            http_response_code(403);
+            $requiredPermission = 'complaints.view_all';
+            require dirname(__DIR__, 2) . '/views/layouts/403.php';
+            exit;
+        }
+    }
+
     if (empty($errors)) {
         $photoBeforeId = $complaint['photo_before_id'] ? (int) $complaint['photo_before_id'] : null;
         if (isset($_FILES['photo_before']) && ($_FILES['photo_before']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
