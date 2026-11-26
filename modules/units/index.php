@@ -105,7 +105,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                                 <a class="btn btn-outline btn-xs" href="<?= e(url('unit_form', ['id' => $u['id']])) ?>">Edit</a>
                             <?php endif; ?>
                             <?php if (can('units.delete')): ?>
-                                <form class="inline-form" method="post" action="<?= e(url('unit_delete')) ?>" onsubmit="return confirm('Hapus unit <?= e($u['unit_code']) ?>?');">
+                                <form class="inline-form" method="post" action="<?= e(url('unit_delete')) ?>" data-confirm="Hapus unit properti <?= e($u['unit_code']) ?> secara permanen?">
                                     <?= CSRF::field() ?>
                                     <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
                                     <button type="submit" class="btn btn-danger-outline btn-xs">Hapus</button>

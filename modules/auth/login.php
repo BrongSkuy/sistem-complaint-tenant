@@ -15,14 +15,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $res = Auth::attempt($identifier, $password);
     if ($res['ok']) {
-        flash('success', 'Selamat datang kembali, ' . $res['user']['full_name'] . '!');
+        flash('success', 'Selamat datang kembali, ' . $res['user']['full_name'] . '.');
         redirect(url('dashboard'));
     }
     $error = $res['error'];
 }
 
 $flash = getFlash();
-$dbDriver = Database::getInstance()->driverName();
 ?>
 <!doctype html>
 <html lang="id">
@@ -30,7 +29,7 @@ $dbDriver = Database::getInstance()->driverName();
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Masuk — <?= e(appConfig('name')) ?></title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%230f766e'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='800' font-size='15'%3ETC%3C/text%3E%3C/svg%3E">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%230f172a'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700' font-size='14'%3ETC%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="<?= e(asset('css/style.css')) ?>">
 </head>
 <body>
@@ -39,41 +38,50 @@ $dbDriver = Database::getInstance()->driverName();
         <div class="sidebar-brand" style="padding:0;border:none;height:auto;">
             <div class="brand-mark">TC</div>
             <div class="brand-text">
-                <span class="brand-name" style="font-size:18px;"><?= e(appConfig('name')) ?></span>
+                <span class="brand-name" style="font-size:17px;"><?= e(appConfig('name')) ?></span>
                 <span class="brand-sub"><?= e(appConfig('property_name')) ?></span>
             </div>
         </div>
 
         <div class="showcase-hero">
-            <span class="showcase-tag">Sistem Informasi Complaint Tenant &middot; RBAC Dinamis</span>
-            <h1>Kelola Keluhan Penghuni Lebih Cepat, Terukur, dan Transparan.</h1>
-            <p>Platform terpadu pelaporan kerusakan unit, pemantauan target SLA, penugasan teknisi lapangan, bukti foto perbaikan, serta pengelolaan hak akses berbasis peran (RBAC).</p>
+            <span class="showcase-eyebrow">Portal Layanan Penghuni &amp; Building Management</span>
+            <h1>Pengelolaan Keluhan Tenant yang Terstruktur dan Terukur.</h1>
+            <p>Satu kanal terpusat bagi penghuni, manajer gedung, dan tim engineering untuk melaporkan gangguan unit, memantau target penyelesaian SLA, serta mendokumentasikan perbaikan lapangan.</p>
 
-            <div class="showcase-features">
-                <div class="showcase-feat">
-                    <strong>6 Modul CRUD Terintegrasi</strong>
-                    <span>Tiket Complaint, Unit Properti, Kategori &amp; SLA, User, Role &amp; RBAC, serta Pengumuman Gedung.</span>
-                </div>
-                <div class="showcase-feat">
-                    <strong>Role-Based Access Control (RBAC) Real-Time</strong>
-                    <span>4 Role bawaan + pembuatan role kustom dan matriks izin granular berbasis database.</span>
-                </div>
-                <div class="showcase-feat">
-                    <strong>Arsitektur Dual-Driver (Turso Cloud &amp; MySQL)</strong>
-                    <span>Engine aktif saat ini: <strong style="display:inline;color:#5eead4;"><?= $dbDriver === 'turso' ? 'Turso Serverless (Vercel)' : 'MySQL Local (XAMPP)' ?></strong>.</span>
-                </div>
-            </div>
+            <ul class="showcase-list">
+                <li>
+                    <div>
+                        <strong>Pelaporan &amp; Dokumentasi Unit</strong>
+                        <span>Pengajuan keluhan dilengkapi nomor tiket otomatis dan lampiran foto kondisi awal.</span>
+                    </div>
+                    <span class="num">01</span>
+                </li>
+                <li>
+                    <div>
+                        <strong>Penugasan Teknisi &amp; Kontrol SLA</strong>
+                        <span>Alur verifikasi, penugasan lapangan, pembaruan progres, dan bukti penyelesaian.</span>
+                    </div>
+                    <span class="num">02</span>
+                </li>
+                <li>
+                    <div>
+                        <strong>Tata Kelola Hak Akses Berbasis Peran</strong>
+                        <span>Pengaturan izin per peran dan rekam jejak audit yang transparan di setiap modul.</span>
+                    </div>
+                    <span class="num">03</span>
+                </li>
+            </ul>
         </div>
 
-        <div style="font-size:12px;color:#94a3b8;">
-            UAS Pemrograman Web II &middot; Universitas Pamulang &middot; Muhammad Faiz Rabbani (231011402539 &middot; 07TPLE001)
+        <div style="font-size:12px;color:#64748b;">
+            <?= e(appConfig('property_name')) ?> &middot; Sistem Informasi Complaint Tenant
         </div>
     </section>
 
     <section class="login-panel">
         <div class="login-card">
             <h2>Masuk ke Portal</h2>
-            <p class="sub">Gunakan akun terdaftar atau pilih salah satu akun demo di bawah.</p>
+            <p class="sub">Masukkan akun terdaftar atau pilih akun demo untuk mencoba peran tertentu.</p>
 
             <?php if ($flash): ?>
                 <div class="alert alert-<?= e($flash['type']) ?>">
@@ -91,7 +99,7 @@ $dbDriver = Database::getInstance()->driverName();
                 <?= CSRF::field() ?>
                 <div class="form-group">
                     <label class="form-label" for="loginIdentifier">Email atau Username <span class="req">*</span></label>
-                    <input type="text" id="loginIdentifier" name="identifier" class="form-control" value="<?= e($identifier) ?>" placeholder="contoh: admin@tenantcare.id" required autofocus>
+                    <input type="text" id="loginIdentifier" name="identifier" class="form-control" value="<?= e($identifier) ?>" placeholder="nama@tenantcare.id" required autofocus>
                 </div>
 
                 <div class="form-group">
@@ -99,13 +107,13 @@ $dbDriver = Database::getInstance()->driverName();
                     <input type="password" id="loginPassword" name="password" class="form-control" placeholder="Masukkan password" required>
                 </div>
 
-                <button type="submit" class="btn btn-primary" style="width:100%;padding:11px 16px;font-size:14px;">
-                    Masuk Sekarang
+                <button type="submit" class="btn btn-primary" style="width:100%;padding:12px 16px;font-size:14px;">
+                    Masuk
                 </button>
             </form>
 
             <div class="demo-box">
-                <div class="demo-box-title">Akun Demo Cepat (Klik untuk Isi Otomatis)</div>
+                <div class="demo-box-title">Akun Demo Pengujian (Klik untuk Isi Otomatis)</div>
                 <div class="demo-grid">
                     <button type="button" class="demo-btn" data-demo-email="admin@tenantcare.id" data-demo-pass="Admin123!">
                         <strong>Super Admin</strong>

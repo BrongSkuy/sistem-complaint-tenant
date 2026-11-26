@@ -111,46 +111,26 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 </div>
 
 <div class="kpi-grid">
-    <div class="kpi-card kpi-navy">
-        <div class="kpi-top">
-            <span class="kpi-label">Total Tiket Complaint</span>
-            <span class="kpi-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-            </span>
-        </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Total Tiket Complaint</span>
         <div class="kpi-value"><?= $totalComplaints ?></div>
         <div class="kpi-foot"><?= $canViewAll ? "{$totalUnits} unit &middot; {$totalUsers} akun aktif &middot; {$totalRoles} role" : 'Total laporan pada akun/unit Anda' ?></div>
     </div>
 
-    <div class="kpi-card kpi-amber">
-        <div class="kpi-top">
-            <span class="kpi-label">Aktif / Dalam Penanganan</span>
-            <span class="kpi-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            </span>
-        </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Aktif / Dalam Penanganan</span>
         <div class="kpi-value"><?= $activeOpen ?></div>
         <div class="kpi-foot"><?= $counts['open'] ?> Open &middot; <?= $counts['assigned'] ?> Ditugaskan &middot; <?= $counts['in_progress'] ?> Dikerjakan</div>
     </div>
 
     <div class="kpi-card">
-        <div class="kpi-top">
-            <span class="kpi-label">Selesai &amp; Ditutup</span>
-            <span class="kpi-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-            </span>
-        </div>
+        <span class="kpi-label">Selesai &amp; Ditutup</span>
         <div class="kpi-value"><?= $doneCount ?></div>
         <div class="kpi-foot"><?= $counts['resolved'] ?> menunggu konfirmasi &middot; <?= $counts['closed'] ?> ditutup</div>
     </div>
 
-    <div class="kpi-card kpi-blue">
-        <div class="kpi-top">
-            <span class="kpi-label">Kepuasan Tenant</span>
-            <span class="kpi-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-            </span>
-        </div>
+    <div class="kpi-card">
+        <span class="kpi-label">Kepuasan Tenant</span>
         <div class="kpi-value"><?= $ratedCnt > 0 ? number_format($avgRating, 1) . ' / 5' : '—' ?></div>
         <div class="kpi-foot">Dari <?= $ratedCnt ?> ulasan tiket selesai</div>
     </div>
@@ -269,7 +249,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             labels: ['Open', 'Ditugaskan', 'Dikerjakan', 'Selesai', 'Ditutup', 'Ditolak'],
             datasets: [{
                 data: statusData,
-                backgroundColor: ['#d97706', '#2563eb', '#4f46e5', '#0d9488', '#475569', '#dc2626'],
+                backgroundColor: ['#d97706', '#3b82f6', '#6366f1', '#0f766e', '#64748b', '#b91c1c'],
                 borderWidth: 2,
                 borderColor: '#ffffff'
             }]
@@ -277,9 +257,9 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            cutout: '62%',
+            cutout: '66%',
             plugins: {
-                legend: { position: 'right', labels: { boxWidth: 12, padding: 12, font: { size: 12 } } }
+                legend: { position: 'right', labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'circle', padding: 14, color: '#475569', font: { size: 12 } } }
             }
         }
     });
@@ -294,17 +274,18 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             datasets: [{
                 label: 'Jumlah Tiket',
                 data: catValues,
-                backgroundColor: '#0f766e',
+                backgroundColor: '#1e293b',
+                hoverBackgroundColor: '#0f766e',
                 borderRadius: 6,
-                maxBarThickness: 34
+                maxBarThickness: 30
             }]
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
             scales: {
-                y: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 }, grid: { color: '#f1f5f9' } },
-                x: { grid: { display: false }, ticks: { font: { size: 11 } } }
+                y: { beginAtZero: true, ticks: { stepSize: 1, precision: 0, color: '#64748b' }, grid: { color: '#f3f4f6' } },
+                x: { grid: { display: false }, ticks: { color: '#475569', font: { size: 11 } } }
             },
             plugins: { legend: { display: false } }
         }

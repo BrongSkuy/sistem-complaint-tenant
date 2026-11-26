@@ -62,7 +62,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                                 <a class="btn btn-outline btn-xs" href="<?= e(url('category_form', ['id' => $cat['id']])) ?>">Edit</a>
                             <?php endif; ?>
                             <?php if (can('categories.delete')): ?>
-                                <form class="inline-form" method="post" action="<?= e(url('category_delete')) ?>" onsubmit="return confirm('Hapus kategori <?= e($cat['name']) ?>?');">
+                                <form class="inline-form" method="post" action="<?= e(url('category_delete')) ?>" data-confirm="Hapus kategori keluhan <?= e($cat['name']) ?> secara permanen?">
                                     <?= CSRF::field() ?>
                                     <input type="hidden" name="id" value="<?= (int) $cat['id'] ?>">
                                     <button type="submit" class="btn btn-danger-outline btn-xs">Hapus</button>

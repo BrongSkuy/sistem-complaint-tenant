@@ -73,7 +73,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                                 <a class="btn btn-outline btn-xs" href="<?= e(url('role_form', ['id' => $r['id']])) ?>">Edit</a>
                             <?php endif; ?>
                             <?php if (can('roles.delete') && (int) $r['is_system'] === 0): ?>
-                                <form class="inline-form" method="post" action="<?= e(url('role_delete')) ?>" onsubmit="return confirm('Hapus role kustom <?= e($r['name']) ?>?');">
+                                <form class="inline-form" method="post" action="<?= e(url('role_delete')) ?>" data-confirm="Hapus role kustom <?= e($r['name']) ?> beserta konfigurasi izinnya?">
                                     <?= CSRF::field() ?>
                                     <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
                                     <button type="submit" class="btn btn-danger-outline btn-xs">Hapus</button>

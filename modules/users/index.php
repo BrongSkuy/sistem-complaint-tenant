@@ -104,7 +104,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                                 <a class="btn btn-outline btn-xs" href="<?= e(url('user_form', ['id' => $usr['id']])) ?>">Edit</a>
                             <?php endif; ?>
                             <?php if (can('users.delete') && (int) $usr['id'] !== (int) $currentUser['id']): ?>
-                                <form class="inline-form" method="post" action="<?= e(url('user_delete')) ?>" onsubmit="return confirm('Hapus pengguna <?= e($usr['full_name']) ?>?');">
+                                <form class="inline-form" method="post" action="<?= e(url('user_delete')) ?>" data-confirm="Hapus akun pengguna <?= e($usr['full_name']) ?> secara permanen?">
                                     <?= CSRF::field() ?>
                                     <input type="hidden" name="id" value="<?= (int) $usr['id'] ?>">
                                     <button type="submit" class="btn btn-danger-outline btn-xs">Hapus</button>

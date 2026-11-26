@@ -225,7 +225,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             <a class="btn btn-outline btn-sm" href="<?= e(url('complaint_edit', ['id' => $id])) ?>">Edit Tiket</a>
         <?php endif; ?>
         <?php if (can('complaints.delete')): ?>
-            <form class="inline-form" method="post" action="<?= e(url('complaint_delete')) ?>" onsubmit="return confirm('Hapus permanen tiket ini?');">
+            <form class="inline-form" method="post" action="<?= e(url('complaint_delete')) ?>" data-confirm="Hapus permanen tiket <?= e($complaint['ticket_number']) ?> beserta seluruh riwayat dan lampirannya?">
                 <?= CSRF::field() ?>
                 <input type="hidden" name="id" value="<?= $id ?>">
                 <button type="submit" class="btn btn-danger-outline btn-sm">Hapus</button>
@@ -386,7 +386,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 
                 <?php if ($complaint['status'] === 'open'): ?>
                 <hr style="border:none;border-top:1px solid var(--slate-200);margin:16px 0;">
-                <form method="post" action="<?= e(url('complaint_detail', ['id' => $id])) ?>" onsubmit="return confirm('Yakin menolak tiket ini?');">
+                <form method="post" action="<?= e(url('complaint_detail', ['id' => $id])) ?>" data-confirm="Yakin ingin menolak tiket <?= e($complaint['ticket_number']) ?>? Status tiket akan berubah menjadi Ditolak." data-confirm-label="Ya, Tolak Tiket">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="action" value="reject">
                     <div class="form-group">
@@ -419,9 +419,18 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                         <textarea name="resolution_notes" class="form-control" rows="3" placeholder="Jelaskan tindakan yang dilakukan atau sparepart yang diganti..." required><?= e($complaint['resolution_notes']) ?></textarea>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Upload Foto Bukti Sesudah Perbaikan</label>
-                        <input type="file" name="photo_after" class="form-control" accept="image/jpeg,image/png,image/webp">
-                        <div class="form-hint">Opsional. JPG, PNG, WEBP maks 2 MB.</div>
+                        <label class="form-label" for="photoAfterInput">Upload Foto Bukti Sesudah Perbaikan</label>
+                        <label class="file-dropzone" for="photoAfterInput">
+                            <span class="file-dropzone-icon" aria-hidden="true">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                            </span>
+                            <span class="file-dropzone-text">
+                                <span class="file-dropzone-title">Pilih foto bukti perbaikan selesai</span>
+                                <span class="file-dropzone-sub">Opsional &middot; JPG, PNG, WEBP maks 2 MB</span>
+                            </span>
+                            <img class="file-dropzone-preview" src="" alt="Pratinjau foto selesai">
+                            <input type="file" id="photoAfterInput" name="photo_after" accept="image/jpeg,image/png,image/webp">
+                        </label>
                     </div>
                     <button type="submit" class="btn btn-primary" style="width:100%;">Simpan Progres Pengerjaan</button>
                 </form>

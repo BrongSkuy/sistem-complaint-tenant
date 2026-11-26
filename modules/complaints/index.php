@@ -178,7 +178,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                                 <a class="btn btn-outline btn-xs" href="<?= e(url('complaint_edit', ['id' => $row['id']])) ?>">Edit</a>
                             <?php endif; ?>
                             <?php if (can('complaints.delete')): ?>
-                                <form class="inline-form" method="post" action="<?= e(url('complaint_delete')) ?>" onsubmit="return confirm('Hapus permanen tiket <?= e($row['ticket_number']) ?> beserta riwayat dan fotonya?');">
+                                <form class="inline-form" method="post" action="<?= e(url('complaint_delete')) ?>" data-confirm="Hapus permanen tiket <?= e($row['ticket_number']) ?> beserta riwayat dan fotonya?">
                                     <?= CSRF::field() ?>
                                     <input type="hidden" name="id" value="<?= (int) $row['id'] ?>">
                                     <button type="submit" class="btn btn-danger-outline btn-xs">Hapus</button>

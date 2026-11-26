@@ -123,7 +123,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 </form>
 
 <div class="kpi-grid">
-    <div class="kpi-card kpi-navy">
+    <div class="kpi-card">
         <span class="kpi-label">Total Tiket Periode</span>
         <div class="kpi-value"><?= $total ?></div>
         <span class="kpi-foot">Seluruh laporan masuk</span>
@@ -133,12 +133,12 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
         <div class="kpi-value"><?= $completed ?></div>
         <span class="kpi-foot">Status Resolved &amp; Closed</span>
     </div>
-    <div class="kpi-card kpi-blue">
+    <div class="kpi-card">
         <span class="kpi-label">Kepatuhan SLA</span>
         <div class="kpi-value"><?= number_format($slaRate, 1) ?>%</div>
         <span class="kpi-foot"><?= $slaMet ?> dari <?= $completed ?> tepat waktu</span>
     </div>
-    <div class="kpi-card kpi-amber">
+    <div class="kpi-card">
         <span class="kpi-label">Rata-Rata Kepuasan</span>
         <div class="kpi-value"><?= $ratingCnt > 0 ? number_format($avgRating, 1) . ' / 5' : '—' ?></div>
         <span class="kpi-foot">Dari <?= $ratingCnt ?> ulasan tenant</span>

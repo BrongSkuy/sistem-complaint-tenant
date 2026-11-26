@@ -55,7 +55,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                             <a class="btn btn-outline btn-xs" href="<?= e(url('announcement_form', ['id' => $ann['id']])) ?>">Edit</a>
                         <?php endif; ?>
                         <?php if (can('announcements.delete')): ?>
-                            <form class="inline-form" method="post" action="<?= e(url('announcement_delete')) ?>" onsubmit="return confirm('Hapus pengumuman ini?');">
+                            <form class="inline-form" method="post" action="<?= e(url('announcement_delete')) ?>" data-confirm="Hapus pengumuman gedung ini secara permanen?">
                                 <?= CSRF::field() ?>
                                 <input type="hidden" name="id" value="<?= (int) $ann['id'] ?>">
                                 <button type="submit" class="btn btn-danger-outline btn-xs">Hapus</button>

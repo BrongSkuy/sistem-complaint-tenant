@@ -1,5 +1,5 @@
 document.addEventListener('DOMContentLoaded', function () {
-    // 1. Mobile sidebar toggle
+    // 1. Mobile sidebar drawer
     const sidebar = document.getElementById('appSidebar');
     const backdrop = document.getElementById('sidebarBackdrop');
     const toggleBtn = document.getElementById('sidebarToggle');
@@ -74,22 +74,126 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     updateRbacCounter();
 
-    // 4. Image lightbox for evidence photos
-    const lightbox = document.getElementById('imgLightbox');
-    const lightboxImg = document.getElementById('imgLightboxTarget');
-    if (lightbox && lightboxImg) {
-        document.querySelectorAll('[data-lightbox]').forEach(function (img) {
-            img.addEventListener('click', function () {
-                lightboxImg.src = img.src;
-                lightbox.classList.add('open');
+    // 4. Safari fallback for native <dialog closedby="any">
+    if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+        const isOutside = function (e, dialog) {
+            const r = dialog.getBoundingClientRect();
+            return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        document.querySelectorAll('dialog[closedby="any"]').forEach(function (dialog) {
+            let pressedOutside = false;
+            dialog.addEventListener('pointerdown', function (e) {
+                pressedOutside = isOutside(e, dialog);
             });
-        });
-        lightbox.addEventListener('click', function () {
-            lightbox.classList.remove('open');
+            dialog.addEventListener('pointerup', function (e) {
+                if (pressedOutside && isOutside(e, dialog)) {
+                    dialog.close();
+                }
+            });
         });
     }
 
-    // 5. Flash alert dismiss
+    // 5. Native <dialog> confirmation modal for destructive forms (data-confirm)
+    const confirmDialog = document.getElementById('confirmDialog');
+    const confirmMessage = document.getElementById('confirmDialogMessage');
+    const confirmActionBtn = document.getElementById('confirmDialogAction');
+    let pendingForm = null;
+
+    if (confirmDialog && typeof confirmDialog.showModal === 'function') {
+        document.querySelectorAll('form[data-confirm]').forEach(function (form) {
+            form.addEventListener('submit', function (e) {
+                if (form.dataset.confirmed === 'true') {
+                    return;
+                }
+                e.preventDefault();
+                pendingForm = form;
+                if (confirmMessage) {
+                    confirmMessage.textContent = form.getAttribute('data-confirm') || 'Apakah Anda yakin ingin melanjutkan tindakan ini?';
+                }
+                if (confirmActionBtn) {
+                    confirmActionBtn.textContent = form.getAttribute('data-confirm-label') || 'Ya, Hapus';
+                }
+                confirmDialog.showModal();
+            });
+        });
+
+        confirmDialog.addEventListener('close', function () {
+            const chosen = confirmDialog.returnValue;
+            confirmDialog.returnValue = '';
+            if (chosen === 'confirm' && pendingForm) {
+                const targetForm = pendingForm;
+                pendingForm = null;
+                targetForm.dataset.confirmed = 'true';
+                targetForm.submit();
+            } else {
+                pendingForm = null;
+            }
+        });
+    }
+
+    // 6. Native <dialog> image lightbox for evidence photos
+    const lightbox = document.getElementById('imgLightbox');
+    const lightboxImg = document.getElementById('imgLightboxTarget');
+    if (lightbox && lightboxImg && typeof lightbox.showModal === 'function') {
+        document.querySelectorAll('[data-lightbox]').forEach(function (img) {
+            img.addEventListener('click', function () {
+                lightboxImg.src = img.src;
+                lightboxImg.alt = img.alt || 'Foto bukti keluhan';
+                lightbox.showModal();
+            });
+        });
+        lightbox.addEventListener('close', function () {
+            lightbox.returnValue = '';
+        });
+    }
+
+    // 7. Styled file upload dropzone with live thumbnail preview
+    document.querySelectorAll('.file-dropzone').forEach(function (zone) {
+        const input = zone.querySelector('input[type="file"]');
+        const titleEl = zone.querySelector('.file-dropzone-title');
+        const subEl = zone.querySelector('.file-dropzone-sub');
+        const previewEl = zone.querySelector('.file-dropzone-preview');
+        if (!input) return;
+
+        const defaultTitle = titleEl ? titleEl.textContent : '';
+        const defaultSub = subEl ? subEl.textContent : '';
+
+        input.addEventListener('change', function () {
+            const file = input.files && input.files[0];
+            if (!file) {
+                if (titleEl) titleEl.textContent = defaultTitle;
+                if (subEl) subEl.textContent = defaultSub;
+                if (previewEl) {
+                    previewEl.src = '';
+                    previewEl.classList.remove('has-preview');
+                }
+                return;
+            }
+            const kb = Math.max(1, Math.round(file.size / 1024));
+            if (titleEl) titleEl.textContent = file.name;
+            if (subEl) subEl.textContent = kb + ' KB · Siap diunggah';
+
+            if (previewEl && file.type && file.type.startsWith('image/')) {
+                const reader = new FileReader();
+                reader.onload = function (ev) {
+                    previewEl.src = String(ev.target && ev.target.result || '');
+                    previewEl.classList.add('has-preview');
+                };
+                reader.readAsDataURL(file);
+            } else if (previewEl) {
+                previewEl.classList.remove('has-preview');
+            }
+        });
+
+        ['dragenter', 'dragover'].forEach(function (evtName) {
+            zone.addEventListener(evtName, function () { zone.classList.add('is-dragover'); });
+        });
+        ['dragleave', 'drop'].forEach(function (evtName) {
+            zone.addEventListener(evtName, function () { zone.classList.remove('is-dragover'); });
+        });
+    });
+
+    // 8. Flash alert dismiss
     document.querySelectorAll('.alert-close').forEach(function (btn) {
         btn.addEventListener('click', function () {
             const parent = btn.closest('.alert');
