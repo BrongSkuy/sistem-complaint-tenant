@@ -144,6 +144,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         lightbox.addEventListener('close', function () {
             lightbox.returnValue = '';
+            lightboxImg.removeAttribute('src');
         });
     }
 
@@ -164,7 +165,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (titleEl) titleEl.textContent = defaultTitle;
                 if (subEl) subEl.textContent = defaultSub;
                 if (previewEl) {
-                    previewEl.src = '';
+                    previewEl.removeAttribute('src');
                     previewEl.classList.remove('has-preview');
                 }
                 return;

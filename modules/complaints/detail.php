@@ -428,7 +428,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                                 <span class="file-dropzone-title">Pilih foto bukti perbaikan selesai</span>
                                 <span class="file-dropzone-sub">Opsional &middot; JPG, PNG, WEBP maks 2 MB</span>
                             </span>
-                            <img class="file-dropzone-preview" src="" alt="Pratinjau foto selesai">
+                            <img class="file-dropzone-preview" alt="Pratinjau foto selesai">
                             <input type="file" id="photoAfterInput" name="photo_after" accept="image/jpeg,image/png,image/webp">
                         </label>
                     </div>

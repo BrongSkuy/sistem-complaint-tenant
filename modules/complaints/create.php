@@ -200,7 +200,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                             <span class="file-dropzone-title">Pilih atau seret foto bukti ke sini</span>
                             <span class="file-dropzone-sub">Format JPG, PNG, WEBP &middot; Maksimal 2 MB</span>
                         </span>
-                        <img class="file-dropzone-preview" src="" alt="Pratinjau foto">
+                        <img class="file-dropzone-preview" alt="Pratinjau foto">
                         <input type="file" id="photoBeforeInput" name="photo_before" accept="image/jpeg,image/png,image/webp">
                     </label>
                 </div>

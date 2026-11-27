@@ -48,7 +48,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 <form class="filter-bar" method="get" action="index.php">
     <input type="hidden" name="page" value="units">
     <input type="text" name="q" class="form-control" placeholder="Cari kode unit, gedung, tipe, atau nama penghuni..." value="<?= e($q) ?>">
-    <select name="status" class="form-control">
+    <select name="status" class="form-control" aria-label="Filter status unit">
         <option value="">Semua Status</option>
         <option value="occupied" <?= $status === 'occupied' ? 'selected' : '' ?>>Terisi (Occupied)</option>
         <option value="vacant" <?= $status === 'vacant' ? 'selected' : '' ?>>Kosong (Vacant)</option>

@@ -109,11 +109,11 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 
 <form class="filter-bar no-print" method="get" action="index.php">
     <input type="hidden" name="page" value="reports">
-    <label style="font-size:12px;font-weight:600;">Dari:</label>
-    <input type="date" name="from" class="form-control" value="<?= e($dateFrom) ?>">
-    <label style="font-size:12px;font-weight:600;">Sampai:</label>
-    <input type="date" name="to" class="form-control" value="<?= e($dateTo) ?>">
-    <select name="status" class="form-control">
+    <label style="font-size:12px;font-weight:600;" for="filterFrom">Dari:</label>
+    <input type="date" id="filterFrom" name="from" class="form-control" aria-label="Tanggal mulai" value="<?= e($dateFrom) ?>">
+    <label style="font-size:12px;font-weight:600;" for="filterTo">Sampai:</label>
+    <input type="date" id="filterTo" name="to" class="form-control" aria-label="Tanggal akhir" value="<?= e($dateTo) ?>">
+    <select name="status" class="form-control" aria-label="Filter status laporan">
         <option value="">Semua Status</option>
         <?php foreach (['open', 'assigned', 'in_progress', 'resolved', 'closed', 'rejected'] as $st): ?>
             <option value="<?= e($st) ?>" <?= $status === $st ? 'selected' : '' ?>><?= e(complaintStatusLabel($st)) ?></option>

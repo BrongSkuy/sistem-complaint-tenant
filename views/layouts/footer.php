@@ -34,7 +34,7 @@ $footerDriver = Database::getInstance()->driverName();
     <form method="dialog">
         <button type="submit" class="lightbox-close-btn" autofocus>Tutup (Esc)</button>
     </form>
-    <img id="imgLightboxTarget" src="" alt="Foto bukti keluhan">
+    <img id="imgLightboxTarget" alt="Foto bukti keluhan">
 </dialog>
 
 <script src="<?= e(asset('js/app.js')) ?>"></script>

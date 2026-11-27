@@ -159,7 +159,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                             <span class="file-dropzone-title">Pilih foto baru (kosongkan jika tetap)</span>
                             <span class="file-dropzone-sub">Format JPG, PNG, WEBP &middot; Maksimal 2 MB</span>
                         </span>
-                        <img class="file-dropzone-preview" src="" alt="Pratinjau foto">
+                        <img class="file-dropzone-preview" alt="Pratinjau foto">
                         <input type="file" id="photoEditInput" name="photo_before" accept="image/jpeg,image/png,image/webp">
                     </label>
                 </div>

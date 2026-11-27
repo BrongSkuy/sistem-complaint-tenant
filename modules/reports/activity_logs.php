@@ -44,7 +44,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 
 <form class="filter-bar" method="get" action="index.php">
     <input type="hidden" name="page" value="activity_logs">
-    <select name="module" class="form-control">
+    <select name="module" class="form-control" aria-label="Filter modul audit">
         <option value="">Semua Modul</option>
         <?php foreach ($modules as $m): ?>
             <option value="<?= e($m['module']) ?>" <?= $moduleFilter === (string) $m['module'] ? 'selected' : '' ?>><?= e(strtoupper((string) $m['module'])) ?></option>

@@ -54,7 +54,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 <form class="filter-bar" method="get" action="index.php">
     <input type="hidden" name="page" value="users">
     <input type="text" name="q" class="form-control" placeholder="Cari nama, username, atau email..." value="<?= e($q) ?>">
-    <select name="role_id" class="form-control">
+    <select name="role_id" class="form-control" aria-label="Filter role pengguna">
         <option value="0">Semua Role</option>
         <?php foreach ($roles as $r): ?>
             <option value="<?= (int) $r['id'] ?>" <?= $roleFilter === (int) $r['id'] ? 'selected' : '' ?>><?= e($r['name']) ?></option>

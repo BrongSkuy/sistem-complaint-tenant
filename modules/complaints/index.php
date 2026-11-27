@@ -99,19 +99,19 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 <form class="filter-bar" method="get" action="index.php">
     <input type="hidden" name="page" value="complaints">
     <input type="text" name="q" class="form-control" placeholder="Cari nomor tiket, judul, unit, pelapor..." value="<?= e($q) ?>">
-    <select name="status" class="form-control">
+    <select name="status" class="form-control" aria-label="Filter status">
         <option value="">Semua Status</option>
         <?php foreach (['open', 'assigned', 'in_progress', 'resolved', 'closed', 'rejected'] as $st): ?>
             <option value="<?= e($st) ?>" <?= $status === $st ? 'selected' : '' ?>><?= e(complaintStatusLabel($st)) ?></option>
         <?php endforeach; ?>
     </select>
-    <select name="priority" class="form-control">
+    <select name="priority" class="form-control" aria-label="Filter prioritas">
         <option value="">Semua Prioritas</option>
         <?php foreach (['urgent', 'high', 'medium', 'low'] as $pr): ?>
             <option value="<?= e($pr) ?>" <?= $priority === $pr ? 'selected' : '' ?>><?= e(priorityLabel($pr)) ?></option>
         <?php endforeach; ?>
     </select>
-    <select name="category_id" class="form-control">
+    <select name="category_id" class="form-control" aria-label="Filter kategori">
         <option value="0">Semua Kategori</option>
         <?php foreach ($categories as $cat): ?>
             <option value="<?= (int) $cat['id'] ?>" <?= $categoryId === (int) $cat['id'] ? 'selected' : '' ?>><?= e($cat['name']) ?></option>
