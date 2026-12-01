@@ -33,8 +33,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $old['sla_resolve_hours']  = max(1, (int) ($_POST['sla_resolve_hours'] ?? 24));
     $old['is_active']          = isset($_POST['is_active']) ? 1 : 0;
 
-    if ($old['code'] === '' || strlen($old['code']) > 16) $errors[] = 'Kode kategori wajib diisi (maks 16 karakter).';
-    if ($old['name'] === '') $errors[] = 'Nama kategori wajib diisi.';
+    if ($old['code'] === '' || mb_strlen($old['code']) > 16) $errors[] = 'Kode kategori wajib diisi (maks 16 karakter).';
+    if ($old['name'] === '' || mb_strlen($old['name']) > 100) $errors[] = 'Nama kategori wajib diisi (maks 100 karakter).';
+    if (mb_strlen($old['description']) > 255) $errors[] = 'Deskripsi cakupan maksimal 255 karakter.';
     if ($old['sla_resolve_hours'] < $old['sla_response_hours']) {
         $errors[] = 'Target SLA Penyelesaian tidak boleh lebih kecil dari SLA Respons.';
     }
@@ -78,7 +79,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 </div>
 
 <?php if (!empty($errors)): ?>
-    <div class="alert alert-error"><div><?= implode('<br>', array_map('e', $errors)) ?></div></div>
+    <div class="alert alert-error" role="alert"><div><?= implode('<br>', array_map('e', $errors)) ?></div></div>
 <?php endif; ?>
 
 <div class="card">
@@ -89,24 +90,24 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             <?php if ($isEdit): ?><input type="hidden" name="id" value="<?= $id ?>"><?php endif; ?>
             <div class="form-grid">
                 <div class="form-group">
-                    <label class="form-label">Kode Kategori <span class="req">*</span></label>
-                    <input type="text" name="code" class="form-control" value="<?= e($old['code']) ?>" placeholder="Contoh: NET" maxlength="16" required>
+                    <label class="form-label" for="catCode">Kode Kategori <span class="req">*</span></label>
+                    <input type="text" id="catCode" name="code" class="form-control" value="<?= e($old['code']) ?>" placeholder="Contoh: NET" maxlength="16" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Nama Kategori <span class="req">*</span></label>
-                    <input type="text" name="name" class="form-control" value="<?= e($old['name']) ?>" placeholder="Contoh: Jaringan & Internet Gedung" maxlength="100" required>
+                    <label class="form-label" for="catName">Nama Kategori <span class="req">*</span></label>
+                    <input type="text" id="catName" name="name" class="form-control" value="<?= e($old['name']) ?>" placeholder="Contoh: Jaringan & Internet Gedung" maxlength="100" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Target SLA Respons (Jam) <span class="req">*</span></label>
-                    <input type="number" min="1" max="168" name="sla_response_hours" class="form-control" value="<?= (int) $old['sla_response_hours'] ?>" required>
+                    <label class="form-label" for="catSlaResp">Target SLA Respons (Jam) <span class="req">*</span></label>
+                    <input type="number" id="catSlaResp" min="1" max="168" name="sla_response_hours" class="form-control" value="<?= (int) $old['sla_response_hours'] ?>" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Target SLA Penyelesaian (Jam) <span class="req">*</span></label>
-                    <input type="number" min="1" max="720" name="sla_resolve_hours" class="form-control" value="<?= (int) $old['sla_resolve_hours'] ?>" required>
+                    <label class="form-label" for="catSlaRes">Target SLA Penyelesaian (Jam) <span class="req">*</span></label>
+                    <input type="number" id="catSlaRes" min="1" max="720" name="sla_resolve_hours" class="form-control" value="<?= (int) $old['sla_resolve_hours'] ?>" required>
                 </div>
                 <div class="form-group full-span">
-                    <label class="form-label">Deskripsi Cakupan</label>
-                    <textarea name="description" class="form-control" rows="3"><?= e($old['description']) ?></textarea>
+                    <label class="form-label" for="catDesc">Deskripsi Cakupan</label>
+                    <textarea id="catDesc" name="description" class="form-control" rows="3" maxlength="255"><?= e($old['description']) ?></textarea>
                 </div>
                 <div class="form-group full-span">
                     <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;">

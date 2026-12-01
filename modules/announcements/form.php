@@ -34,11 +34,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $old['end_date']     = trim((string) ($_POST['end_date'] ?? ''));
     $old['is_published'] = isset($_POST['is_published']) ? 1 : 0;
 
-    if ($old['title'] === '') $errors[] = 'Judul pengumuman wajib diisi.';
+    if ($old['title'] === '' || mb_strlen($old['title']) > 160) $errors[] = 'Judul pengumuman wajib diisi (maks 160 karakter).';
     if ($old['content'] === '') $errors[] = 'Isi pengumuman wajib diisi.';
     if (!in_array($old['category'], ['maintenance', 'utilities', 'security', 'general'], true)) $errors[] = 'Kategori tidak valid.';
-    if ($old['start_date'] === '' || $old['end_date'] === '') $errors[] = 'Periode tanggal tayang wajib diisi.';
-    if ($old['end_date'] < $old['start_date']) $errors[] = 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.';
+    if (!isValidDateYmd($old['start_date']) || !isValidDateYmd($old['end_date'])) {
+        $errors[] = 'Periode tanggal tayang tidak valid (gunakan format YYYY-MM-DD).';
+    } elseif ($old['end_date'] < $old['start_date']) {
+        $errors[] = 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.';
+    }
 
     if (empty($errors)) {
         $ts = now();
@@ -76,7 +79,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 </div>
 
 <?php if (!empty($errors)): ?>
-    <div class="alert alert-error"><div><?= implode('<br>', array_map('e', $errors)) ?></div></div>
+    <div class="alert alert-error" role="alert"><div><?= implode('<br>', array_map('e', $errors)) ?></div></div>
 <?php endif; ?>
 
 <div class="card">
@@ -87,31 +90,29 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             <?php if ($isEdit): ?><input type="hidden" name="id" value="<?= $id ?>"><?php endif; ?>
             <div class="form-grid">
                 <div class="form-group full-span">
-                    <label class="form-label">Judul Pengumuman <span class="req">*</span></label>
-                    <input type="text" name="title" class="form-control" value="<?= e($old['title']) ?>" maxlength="160" required>
+                    <label class="form-label" for="annTitle">Judul Pengumuman <span class="req">*</span></label>
+                    <input type="text" id="annTitle" name="title" class="form-control" value="<?= e($old['title']) ?>" maxlength="160" required>
                 </div>
-                <div class="form-group">
-                    <label class="form-label">Kategori <span class="req">*</span></label>
-                    <select name="category" class="form-control" required>
+                <div class="form-group full-span">
+                    <label class="form-label" for="annCategory">Kategori <span class="req">*</span></label>
+                    <select id="annCategory" name="category" class="form-control" required>
                         <option value="maintenance" <?= $old['category'] === 'maintenance' ? 'selected' : '' ?>>Maintenance</option>
                         <option value="utilities" <?= $old['category'] === 'utilities' ? 'selected' : '' ?>>Utilitas (Listrik/Air)</option>
                         <option value="security" <?= $old['category'] === 'security' ? 'selected' : '' ?>>Keamanan</option>
                         <option value="general" <?= $old['category'] === 'general' ? 'selected' : '' ?>>Umum</option>
                     </select>
                 </div>
-                <div class="form-group" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                    <div>
-                        <label class="form-label">Tanggal Mulai <span class="req">*</span></label>
-                        <input type="date" name="start_date" class="form-control" value="<?= e($old['start_date']) ?>" required>
-                    </div>
-                    <div>
-                        <label class="form-label">Tanggal Selesai <span class="req">*</span></label>
-                        <input type="date" name="end_date" class="form-control" value="<?= e($old['end_date']) ?>" required>
-                    </div>
+                <div class="form-group">
+                    <label class="form-label" for="annStartDate">Tanggal Mulai Tayang <span class="req">*</span></label>
+                    <input type="date" id="annStartDate" name="start_date" class="form-control" value="<?= e($old['start_date']) ?>" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="annEndDate">Tanggal Selesai Tayang <span class="req">*</span></label>
+                    <input type="date" id="annEndDate" name="end_date" class="form-control" value="<?= e($old['end_date']) ?>" required>
                 </div>
                 <div class="form-group full-span">
-                    <label class="form-label">Isi Pengumuman <span class="req">*</span></label>
-                    <textarea name="content" class="form-control" rows="5" required><?= e($old['content']) ?></textarea>
+                    <label class="form-label" for="annContent">Isi Pengumuman <span class="req">*</span></label>
+                    <textarea id="annContent" name="content" class="form-control" rows="5" required><?= e($old['content']) ?></textarea>
                 </div>
                 <div class="form-group full-span">
                     <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;">

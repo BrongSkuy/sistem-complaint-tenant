@@ -77,6 +77,29 @@ class Database
     }
 
     /**
+     * Menyiapkan & mengeksekusi PDOStatement dengan tipe parameter eksplisit
+     * agar kompatibel penuh dengan MariaDB XAMPP (LIMIT ? OFFSET ?) & MySQL Strict Mode.
+     */
+    private function prepareAndExecute(string $sql, array $params): PDOStatement
+    {
+        $stmt = $this->pdo->prepare($sql);
+        foreach (array_values($params) as $idx => $val) {
+            $pos = $idx + 1;
+            if ($val === null) {
+                $stmt->bindValue($pos, null, PDO::PARAM_NULL);
+            } elseif (is_bool($val)) {
+                $stmt->bindValue($pos, $val ? 1 : 0, PDO::PARAM_INT);
+            } elseif (is_int($val)) {
+                $stmt->bindValue($pos, $val, PDO::PARAM_INT);
+            } else {
+                $stmt->bindValue($pos, (string) $val, PDO::PARAM_STR);
+            }
+        }
+        $stmt->execute();
+        return $stmt;
+    }
+
+    /**
      * Menjalankan SELECT dan mengembalikan array baris asosiatif.
      */
     public function query(string $sql, array $params = []): array
@@ -86,9 +109,7 @@ class Database
             return $this->parseTursoRows($res[0]);
         }
 
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute($params);
-        return $stmt->fetchAll();
+        return $this->prepareAndExecute($sql, $params)->fetchAll();
     }
 
     /**
@@ -118,9 +139,7 @@ class Database
 
         $out = [];
         foreach ($queries as $q) {
-            $stmt = $this->pdo->prepare($q['sql']);
-            $stmt->execute($q['params'] ?? []);
-            $out[] = $stmt->fetchAll();
+            $out[] = $this->prepareAndExecute($q['sql'], $q['params'] ?? [])->fetchAll();
         }
         return $out;
     }
@@ -159,9 +178,7 @@ class Database
             return (int) ($res[1]['affected_row_count'] ?? 0);
         }
 
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute($params);
-        return $stmt->rowCount();
+        return $this->prepareAndExecute($sql, $params)->rowCount();
     }
 
     /**
@@ -177,8 +194,7 @@ class Database
             return (int) ($res[1]['last_insert_rowid'] ?? 0);
         }
 
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute($params);
+        $this->prepareAndExecute($sql, $params);
         return (int) $this->pdo->lastInsertId();
     }
 
@@ -186,7 +202,7 @@ class Database
      * Menjalankan sekumpulan pernyataan SQL secara atomik (transaksi).
      * @param array<int, array{sql: string, params?: array}> $statements
      */
-    public function executeBatch(array $statements): void
+    public function executeBatch(array $statements, bool $enableFk = true): void
     {
         if (empty($statements)) {
             return;
@@ -194,7 +210,7 @@ class Database
 
         if ($this->driver === 'turso') {
             $pipeline = [
-                ['sql' => 'PRAGMA foreign_keys = ON', 'params' => []],
+                ['sql' => $enableFk ? 'PRAGMA foreign_keys = ON' : 'PRAGMA foreign_keys = OFF', 'params' => []],
                 ['sql' => 'BEGIN', 'params' => []],
             ];
             foreach ($statements as $st) {
@@ -211,8 +227,7 @@ class Database
         $this->pdo->beginTransaction();
         try {
             foreach ($statements as $st) {
-                $stmt = $this->pdo->prepare($st['sql']);
-                $stmt->execute($st['params'] ?? []);
+                $this->prepareAndExecute($st['sql'], $st['params'] ?? []);
             }
             $this->pdo->commit();
         } catch (Throwable $e) {

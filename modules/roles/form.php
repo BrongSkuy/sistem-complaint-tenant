@@ -13,6 +13,15 @@ if ($isEdit && !$role) {
     redirect(url('roles'));
 }
 
+$currentUser = Auth::user();
+if ($isEdit && ($role['slug'] ?? '') === 'super_admin' && ($currentUser['role_slug'] ?? '') !== 'super_admin') {
+    Logger::log('access_denied', 'roles', $id, "Upaya edit role Super Admin oleh {$currentUser['full_name']}.");
+    http_response_code(403);
+    $requiredPermission = 'super_admin';
+    require dirname(__DIR__, 2) . '/views/layouts/403.php';
+    exit;
+}
+
 $errors = [];
 $old = [
     'name'        => $role['name'] ?? '',
@@ -28,8 +37,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $isSystem = $isEdit && (int) $role['is_system'] === 1;
     $old['slug'] = $isSystem ? (string) $role['slug'] : slugify((string) ($_POST['slug'] ?: $old['name']));
 
-    if ($old['name'] === '') $errors[] = 'Nama role wajib diisi.';
-    if ($old['slug'] === '') $errors[] = 'Slug role tidak valid.';
+    if ($old['name'] === '' || mb_strlen($old['name']) > 80) $errors[] = 'Nama role wajib diisi (maks 80 karakter).';
+    if ($old['slug'] === '' || mb_strlen($old['slug']) > 60) $errors[] = 'Slug role tidak valid (maks 60 karakter).';
+    if (mb_strlen($old['description']) > 255) $errors[] = 'Deskripsi role maksimal 255 karakter.';
 
     $dup = $db->fetchOne('SELECT id FROM roles WHERE LOWER(slug) = LOWER(?) AND id != ?', [$old['slug'], $id]);
     if ($dup) $errors[] = 'Slug role "' . $old['slug'] . '" sudah terdaftar.';
@@ -75,7 +85,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 </div>
 
 <?php if (!empty($errors)): ?>
-    <div class="alert alert-error"><div><?= implode('<br>', array_map('e', $errors)) ?></div></div>
+    <div class="alert alert-error" role="alert"><div><?= implode('<br>', array_map('e', $errors)) ?></div></div>
 <?php endif; ?>
 
 <div class="card">
@@ -86,17 +96,17 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             <?php if ($isEdit): ?><input type="hidden" name="id" value="<?= $id ?>"><?php endif; ?>
             <div class="form-grid">
                 <div class="form-group">
-                    <label class="form-label">Nama Role <span class="req">*</span></label>
-                    <input type="text" name="name" class="form-control" value="<?= e($old['name']) ?>" placeholder="Contoh: Customer Service / Auditor" required>
+                    <label class="form-label" for="roleName">Nama Role <span class="req">*</span></label>
+                    <input type="text" id="roleName" name="name" class="form-control" value="<?= e($old['name']) ?>" maxlength="80" placeholder="Contoh: Customer Service / Auditor" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Slug Identitas</label>
-                    <input type="text" name="slug" class="form-control" value="<?= e($old['slug']) ?>" placeholder="otomatis jika dikosongkan" <?= ($isEdit && (int) $role['is_system'] === 1) ? 'readonly' : '' ?>>
+                    <label class="form-label" for="roleSlug">Slug Identitas</label>
+                    <input type="text" id="roleSlug" name="slug" class="form-control" value="<?= e($old['slug']) ?>" maxlength="60" placeholder="otomatis jika dikosongkan" <?= ($isEdit && (int) $role['is_system'] === 1) ? 'readonly' : '' ?>>
                     <div class="form-hint"><?= ($isEdit && (int) $role['is_system'] === 1) ? 'Slug role sistem tidak dapat diubah.' : 'Huruf kecil dan underscore, misal: customer_service.' ?></div>
                 </div>
                 <div class="form-group full-span">
-                    <label class="form-label">Deskripsi Tugas &amp; Tanggung Jawab</label>
-                    <textarea name="description" class="form-control" rows="3"><?= e($old['description']) ?></textarea>
+                    <label class="form-label" for="roleDesc">Deskripsi Tugas &amp; Tanggung Jawab</label>
+                    <textarea id="roleDesc" name="description" class="form-control" rows="3" maxlength="255"><?= e($old['description']) ?></textarea>
                 </div>
             </div>
             <div class="form-actions">

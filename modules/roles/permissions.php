@@ -12,7 +12,23 @@ if (!$role) {
     redirect(url('roles'));
 }
 
+$currentUser = Auth::user();
+if (($role['slug'] ?? '') === 'super_admin' && ($currentUser['role_slug'] ?? '') !== 'super_admin') {
+    Logger::log('access_denied', 'roles', $id, "Upaya ubah matriks RBAC Super Admin oleh {$currentUser['full_name']}.");
+    http_response_code(403);
+    $requiredPermission = 'super_admin';
+    require dirname(__DIR__, 2) . '/views/layouts/403.php';
+    exit;
+}
+
 $groupedPermissions = RBAC::getAllPermissionsGrouped();
+$totalPermsCount = 0;
+foreach ($groupedPermissions as $permsList) {
+    $totalPermsCount += count($permsList);
+}
+$lockedSlugs = $role['slug'] === 'super_admin'
+    ? ['dashboard.view', 'roles.view', 'roles.manage_permissions']
+    : [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     CSRF::requireValid();
@@ -45,7 +61,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
     <div>
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
             <?= roleBadge((string) $role['slug'], (string) $role['name']) ?>
-            <span class="badge badge-slate" id="rbacSelectedCount"><?= count($currentPermIds) ?> izin aktif</span>
+            <span class="badge badge-slate" id="rbacSelectedCount"><?= count($currentPermIds) ?> / <?= $totalPermsCount ?> izin aktif</span>
         </div>
         <h2>Pengelolaan Matriks Hak Akses (RBAC)</h2>
         <p class="page-subtitle">Centang hak akses granular yang diberikan kepada role <strong><?= e($role['name']) ?></strong>.</p>
@@ -96,16 +112,21 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                     </div>
                     <div class="rbac-perm-grid">
                         <?php foreach ($perms as $p): ?>
-                            <?php $checked = isset($currentSet[(int) $p['id']]); ?>
-                            <label class="rbac-perm-item">
+                            <?php
+                                $isLocked = in_array((string) $p['slug'], $lockedSlugs, true);
+                                $checked = $isLocked || isset($currentSet[(int) $p['id']]);
+                            ?>
+                            <label class="rbac-perm-item<?= $isLocked ? ' is-locked' : '' ?>">
                                 <input type="checkbox"
                                        class="rbac-perm-cb"
                                        data-module="<?= e($modSlug) ?>"
-                                       name="permissions[]"
-                                       value="<?= (int) $p['id'] ?>"
+                                       <?= $isLocked ? 'data-locked="1" disabled' : 'name="permissions[]" value="' . (int) $p['id'] . '"' ?>
                                        <?= $checked ? 'checked' : '' ?>>
+                                <?php if ($isLocked): ?>
+                                    <input type="hidden" name="permissions[]" value="<?= (int) $p['id'] ?>">
+                                <?php endif; ?>
                                 <span>
-                                    <span class="rbac-perm-name"><?= e($p['name']) ?></span>
+                                    <span class="rbac-perm-name"><?= e($p['name']) ?><?php if ($isLocked): ?> <span class="badge badge-slate" style="margin-left:4px;font-size:10px;padding:1px 6px;">Dikunci</span><?php endif; ?></span>
                                     <span class="rbac-perm-slug"><?= e($p['slug']) ?></span>
                                     <span class="rbac-perm-desc"><?= e($p['description']) ?></span>
                                 </span>

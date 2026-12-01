@@ -4,9 +4,20 @@ declare(strict_types=1);
 RBAC::requirePermission('reports.view');
 
 $db = Database::getInstance();
-$dateFrom = trim((string) ($_GET['from'] ?? date('Y-m-01')));
-$dateTo   = trim((string) ($_GET['to'] ?? date('Y-m-d')));
+$defaultFrom = date('Y-m-01', strtotime('-2 months'));
+$defaultTo   = date('Y-m-d');
+$rawFrom  = trim((string) ($_GET['from'] ?? ''));
+$rawTo    = trim((string) ($_GET['to'] ?? ''));
+$dateFrom = isValidDateYmd($rawFrom) ? $rawFrom : $defaultFrom;
+$dateTo   = isValidDateYmd($rawTo) ? $rawTo : $defaultTo;
+if ($dateTo < $dateFrom) {
+    $dateTo = $dateFrom;
+}
 $status   = trim((string) ($_GET['status'] ?? ''));
+if ($status !== '' && !in_array($status, ['open', 'assigned', 'in_progress', 'resolved', 'closed', 'rejected'], true)) {
+    $status = '';
+}
+$isFiltered = ($dateFrom !== $defaultFrom) || ($dateTo !== $defaultTo) || ($status !== '');
 
 $where = ['c.created_at >= ?', 'c.created_at <= ?'];
 $params = [$dateFrom . ' 00:00:00', $dateTo . ' 23:59:59'];
@@ -45,7 +56,7 @@ if (($_GET['export'] ?? '') === 'csv') {
         }
         return $s;
     };
-    fputcsv($out, ['Nomor Tiket', 'Tanggal Lapor', 'Unit', 'Kategori', 'Pelapor', 'Teknisi', 'Judul Keluhan', 'Prioritas', 'Status', 'Batas SLA', 'Waktu Selesai', 'Rating']);
+    fputcsv($out, ['Nomor Tiket', 'Tanggal Lapor', 'Unit', 'Kategori', 'Pelapor', 'Teknisi', 'Judul Keluhan', 'Prioritas', 'Status', 'Batas SLA', 'Waktu Selesai', 'Rating'], ',', '"', '');
     foreach ($rows as $r) {
         fputcsv($out, array_map($csvSafe, [
             $r['ticket_number'],
@@ -60,7 +71,7 @@ if (($_GET['export'] ?? '') === 'csv') {
             $r['due_at'] ?? '-',
             $r['resolved_at'] ?? '-',
             $r['rating'] ?? '-',
-        ]));
+        ]), ',', '"', '');
     }
     fclose($out);
     exit;
@@ -102,17 +113,21 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
     <div class="page-actions no-print">
         <?php if (can('reports.export')): ?>
             <a class="btn btn-outline btn-sm" href="<?= e(url('reports', ['from' => $dateFrom, 'to' => $dateTo, 'status' => $status, 'export' => 'csv'])) ?>">Export CSV</a>
-            <button type="button" class="btn btn-primary btn-sm" onclick="window.print()">Cetak / Simpan PDF</button>
+            <button type="button" class="btn btn-primary btn-sm" data-print>Cetak / Simpan PDF</button>
         <?php endif; ?>
     </div>
 </div>
 
 <form class="filter-bar no-print" method="get" action="index.php">
     <input type="hidden" name="page" value="reports">
-    <label style="font-size:12px;font-weight:600;" for="filterFrom">Dari:</label>
-    <input type="date" id="filterFrom" name="from" class="form-control" aria-label="Tanggal mulai" value="<?= e($dateFrom) ?>">
-    <label style="font-size:12px;font-weight:600;" for="filterTo">Sampai:</label>
-    <input type="date" id="filterTo" name="to" class="form-control" aria-label="Tanggal akhir" value="<?= e($dateTo) ?>">
+    <div class="filter-field">
+        <label style="font-size:12px;font-weight:600;white-space:nowrap;" for="filterFrom">Dari:</label>
+        <input type="date" id="filterFrom" name="from" class="form-control" aria-label="Tanggal mulai" value="<?= e($dateFrom) ?>">
+    </div>
+    <div class="filter-field">
+        <label style="font-size:12px;font-weight:600;white-space:nowrap;" for="filterTo">Sampai:</label>
+        <input type="date" id="filterTo" name="to" class="form-control" aria-label="Tanggal akhir" value="<?= e($dateTo) ?>">
+    </div>
     <select name="status" class="form-control" aria-label="Filter status laporan">
         <option value="">Semua Status</option>
         <?php foreach (['open', 'assigned', 'in_progress', 'resolved', 'closed', 'rejected'] as $st): ?>
@@ -120,6 +135,9 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
         <?php endforeach; ?>
     </select>
     <button type="submit" class="btn btn-navy btn-sm">Terapkan</button>
+    <?php if ($isFiltered): ?>
+        <a class="btn btn-outline btn-sm" href="<?= e(url('reports')) ?>">Reset</a>
+    <?php endif; ?>
 </form>
 
 <div class="kpi-grid">
@@ -170,7 +188,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                 <?php foreach ($rows as $r): ?>
                 <tr>
                     <td><span class="ticket-code"><?= e($r['ticket_number']) ?></span></td>
-                    <td><span class="cell-sub"><?= e(formatDate((string) $r['created_at'])) ?></span></td>
+                    <td><span class="cell-sub" style="white-space:nowrap;"><?= e(formatDate((string) $r['created_at'])) ?></span></td>
                     <td>
                         <span class="cell-title"><?= e($r['unit_code']) ?></span>
                         <span class="cell-sub"><?= e($r['tenant_name']) ?></span>

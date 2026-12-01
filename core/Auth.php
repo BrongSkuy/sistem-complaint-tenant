@@ -31,13 +31,17 @@ class Auth
         session_start();
     }
 
-    private static function clientIp(): string
+    private static function passwordSignature(string $hash): string
     {
-        $ip = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
-        if (str_contains((string) $ip, ',')) {
-            $ip = trim(explode(',', (string) $ip)[0]);
+        return substr(hash('sha256', $hash), 0, 16);
+    }
+
+    public static function refreshPasswordSignature(string $newPasswordHash): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+            $_SESSION['pwd_sig'] = self::passwordSignature($newPasswordHash);
         }
-        return substr((string) $ip, 0, 45);
     }
 
     public static function attempt(string $identifier, string $password): array
@@ -48,7 +52,7 @@ class Auth
         }
 
         $db = Database::getInstance();
-        $ip = self::clientIp();
+        $ip = clientIp();
         $windowStart = date('Y-m-d H:i:s', time() - 600); // 10 menit terakhir
 
         // Gabungkan pengecekan rate-limit + pencarian user dalam 1 batch query
@@ -73,7 +77,12 @@ class Auth
         }
 
         $user = $userRows[0] ?? null;
-        if (!$user || !password_verify($password, (string) $user['password_hash'])) {
+        $hashToVerify = $user
+            ? (string) $user['password_hash']
+            : '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG';
+        $passwordOk = password_verify($password, $hashToVerify);
+
+        if (!$user || !$passwordOk) {
             Logger::log('login_failed', 'auth', null, 'Percobaan login gagal untuk identitas: ' . $identifier, null);
             return ['ok' => false, 'error' => 'Email/username atau password salah.'];
         }
@@ -83,17 +92,21 @@ class Auth
         }
 
         session_regenerate_id(true);
+        unset($_SESSION['_csrf_token']);
         $_SESSION['user_id'] = (int) $user['id'];
+        $_SESSION['pwd_sig'] = self::passwordSignature((string) $user['password_hash']);
         $_SESSION['logged_in_at'] = time();
 
         $ts = now();
+        $loginDesc = mb_substr('Login berhasil sebagai ' . $user['full_name'] . ' (' . $user['role_name'] . ')', 0, 255);
         $db->executeBatch([
             ['sql' => 'UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?', 'params' => [$ts, $ts, (int) $user['id']]],
             [
                 'sql'    => 'INSERT INTO activity_logs (user_id, action, module, target_id, description, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                'params' => [(int) $user['id'], 'login', 'auth', (int) $user['id'], 'Login berhasil sebagai ' . $user['full_name'] . ' (' . $user['role_name'] . ')', $ip, $ts],
+                'params' => [(int) $user['id'], 'login', 'auth', (int) $user['id'], $loginDesc, $ip, $ts],
             ],
         ]);
+        unset($user['password_hash']);
         self::$cachedUser = $user;
         self::$loaded = true;
 
@@ -118,7 +131,7 @@ class Auth
         // Muat profil user + seluruh izin RBAC role-nya dalam 1 single HTTP round-trip
         [$userRows, $permRows] = $db->queryBatch([
             [
-                'sql'    => 'SELECT u.id, u.role_id, u.full_name, u.username, u.email, u.phone, u.is_active, u.last_login_at, u.created_at,
+                'sql'    => 'SELECT u.id, u.role_id, u.full_name, u.username, u.email, u.phone, u.password_hash, u.is_active, u.last_login_at, u.created_at,
                                     r.name AS role_name, r.slug AS role_slug
                              FROM users u
                              INNER JOIN roles r ON r.id = u.role_id
@@ -138,10 +151,19 @@ class Auth
 
         $user = $userRows[0] ?? null;
         if (!$user) {
-            unset($_SESSION['user_id']);
+            unset($_SESSION['user_id'], $_SESSION['pwd_sig']);
             self::$cachedUser = null;
             return null;
         }
+
+        $currentSig = self::passwordSignature((string) $user['password_hash']);
+        if (!empty($_SESSION['pwd_sig']) && !hash_equals((string) $_SESSION['pwd_sig'], $currentSig)) {
+            unset($_SESSION['user_id'], $_SESSION['pwd_sig']);
+            self::$cachedUser = null;
+            return null;
+        }
+        $_SESSION['pwd_sig'] = $currentSig;
+        unset($user['password_hash']);
 
         RBAC::primeRolePermissions((int) $user['role_id'], $permRows);
         self::$cachedUser = $user;

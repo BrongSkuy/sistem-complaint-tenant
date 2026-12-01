@@ -97,7 +97,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                     <td>
                         <?= (int) $usr['is_active'] === 1 ? '<span class="badge badge-teal">Aktif</span>' : '<span class="badge badge-red">Nonaktif</span>' ?>
                     </td>
-                    <td><span class="cell-sub"><?= e(formatDateTime($usr['last_login_at'] ? (string) $usr['last_login_at'] : null)) ?></span></td>
+                    <td><span class="cell-sub" style="white-space:nowrap;"><?= e(formatDateTime($usr['last_login_at'] ? (string) $usr['last_login_at'] : null)) ?></span></td>
                     <td class="text-right">
                         <div class="actions-cell" style="justify-content:flex-end;">
                             <?php if (can('users.edit')): ?>

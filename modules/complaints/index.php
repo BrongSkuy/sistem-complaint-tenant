@@ -147,9 +147,9 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             <?php else: ?>
                 <?php foreach ($complaints as $row): ?>
                 <?php
-                    $canEditRow = can('complaints.edit') && (
-                        $canViewAll || ((int) $row['tenant_id'] === (int) $user['id'] && $row['status'] === 'open')
-                    );
+                    $canEditRow = can('complaints.edit')
+                        && !in_array($row['status'], ['closed', 'rejected'], true)
+                        && ($canViewAll || ((int) $row['tenant_id'] === (int) $user['id'] && $row['status'] === 'open'));
                 ?>
                 <tr>
                     <td>
@@ -168,7 +168,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                     <td>
                         <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
                             <?= complaintStatusBadge((string) $row['status']) ?>
-                            <?= slaBadge($row['due_at'] ? (string) $row['due_at'] : null, (string) $row['status']) ?>
+                            <?= slaBadge($row['due_at'] ? (string) $row['due_at'] : null, (string) $row['status'], !empty($row['resolved_at']) ? (string) $row['resolved_at'] : null) ?>
                         </div>
                     </td>
                     <td class="text-right">
@@ -192,9 +192,9 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             </tbody>
         </table>
     </div>
-    <?= renderPagination($meta, 'complaints', array_filter([
+    <?= renderPagination($meta, 'complaints', [
         'q' => $q, 'status' => $status, 'priority' => $priority, 'category_id' => $categoryId ?: null, 'mine' => $mine ?: null,
-    ])) ?>
+    ]) ?>
 </div>
 
 <?php require dirname(__DIR__, 2) . '/views/layouts/footer.php'; ?>

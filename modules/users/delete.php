@@ -35,8 +35,8 @@ if ($complaintCnt > 0) {
 }
 
 $db->executeBatch([
-    ['sql' => 'UPDATE units SET tenant_user_id = NULL WHERE tenant_user_id = ?', 'params' => [$id]],
-    ['sql' => 'UPDATE complaints SET assigned_to = NULL WHERE assigned_to = ?', 'params' => [$id]],
+    ['sql' => "UPDATE units SET tenant_user_id = NULL, status = CASE WHEN status = 'occupied' THEN 'vacant' ELSE status END WHERE tenant_user_id = ?", 'params' => [$id]],
+    ['sql' => "UPDATE complaints SET assigned_to = NULL, status = CASE WHEN status IN ('assigned', 'in_progress') THEN 'open' ELSE status END WHERE assigned_to = ?", 'params' => [$id]],
     ['sql' => 'DELETE FROM users WHERE id = ?', 'params' => [$id]],
 ]);
 

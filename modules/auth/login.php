@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 if (Auth::check()) {
-    redirect(url('dashboard'));
+    redirect(defaultHomeUrl());
 }
 
 $error = '';
@@ -16,7 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $res = Auth::attempt($identifier, $password);
     if ($res['ok']) {
         flash('success', 'Selamat datang kembali, ' . $res['user']['full_name'] . '.');
-        redirect(url('dashboard'));
+        redirect(defaultHomeUrl());
     }
     $error = $res['error'];
 }
@@ -30,6 +30,9 @@ $flash = getFlash();
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Masuk — <?= e(appConfig('name')) ?></title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%230f172a'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700' font-size='14'%3ETC%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
     <link rel="stylesheet" href="<?= e(asset('css/style.css')) ?>">
 </head>
 <body>

@@ -49,22 +49,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $old['is_active'] = isset($_POST['is_active']) ? 1 : 0;
     $password         = (string) ($_POST['password'] ?? '');
 
-    if ($old['full_name'] === '') $errors[] = 'Nama lengkap wajib diisi.';
+    if ($old['full_name'] === '' || mb_strlen($old['full_name']) > 120) $errors[] = 'Nama lengkap wajib diisi (maks 120 karakter).';
     if ($old['username'] === '' || !preg_match('/^[a-z0-9._-]{3,40}$/', $old['username'])) {
         $errors[] = 'Username minimal 3 karakter (huruf kecil, angka, titik, strip, atau underscore).';
     }
-    if (!filter_var($old['email'], FILTER_VALIDATE_EMAIL)) $errors[] = 'Format email tidak valid.';
-    if ($old['role_id'] <= 0) $errors[] = 'Role wajib dipilih.';
-    if (!$isSuperAdmin && $old['role_id'] > 0) {
-        $chosenRoleSlug = $db->fetchColumn('SELECT slug FROM roles WHERE id = ?', [$old['role_id']]);
-        if ($chosenRoleSlug === 'super_admin') {
+    if (!filter_var($old['email'], FILTER_VALIDATE_EMAIL) || mb_strlen($old['email']) > 120) $errors[] = 'Format email tidak valid (maks 120 karakter).';
+    if (mb_strlen($old['phone']) > 30) $errors[] = 'Nomor telepon maksimal 30 karakter.';
+    if ($old['role_id'] <= 0) {
+        $errors[] = 'Role wajib dipilih.';
+    } else {
+        $chosenRole = $db->fetchOne('SELECT id, slug FROM roles WHERE id = ?', [$old['role_id']]);
+        if (!$chosenRole) {
+            $errors[] = 'Role yang dipilih tidak ditemukan.';
+        } elseif (!$isSuperAdmin && $chosenRole['slug'] === 'super_admin') {
             $errors[] = 'Anda tidak berwenang menetapkan role Super Admin.';
         }
     }
     if (!$isEdit && strlen($password) < 6) $errors[] = 'Password wajib diisi minimal 6 karakter.';
     if ($isEdit && $password !== '' && strlen($password) < 6) $errors[] = 'Password baru minimal 6 karakter.';
-    if ($isEdit && $id === (int) $currentUser['id'] && $old['is_active'] === 0) {
-        $errors[] = 'Anda tidak dapat menonaktifkan akun sendiri.';
+    if ($isEdit && $id === (int) $currentUser['id']) {
+        if ($old['is_active'] === 0) {
+            $errors[] = 'Anda tidak dapat menonaktifkan akun sendiri.';
+        }
+        if ($old['role_id'] !== (int) $currentUser['role_id']) {
+            $errors[] = 'Anda tidak dapat mengubah role akun yang sedang digunakan.';
+        }
     }
 
     $dupUser = $db->fetchOne('SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ?', [$old['username'], $id]);
@@ -77,10 +86,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ts = now();
         if ($isEdit) {
             if ($password !== '') {
+                $newHash = password_hash($password, PASSWORD_BCRYPT);
                 $db->execute(
                     'UPDATE users SET role_id = ?, full_name = ?, username = ?, email = ?, phone = ?, password_hash = ?, is_active = ?, updated_at = ? WHERE id = ?',
-                    [$old['role_id'], $old['full_name'], $old['username'], $old['email'], $old['phone'], password_hash($password, PASSWORD_BCRYPT), $old['is_active'], $ts, $id]
+                    [$old['role_id'], $old['full_name'], $old['username'], $old['email'], $old['phone'], $newHash, $old['is_active'], $ts, $id]
                 );
+                if ($id === (int) $currentUser['id']) {
+                    Auth::refreshPasswordSignature($newHash);
+                }
             } else {
                 $db->execute(
                     'UPDATE users SET role_id = ?, full_name = ?, username = ?, email = ?, phone = ?, is_active = ?, updated_at = ? WHERE id = ?',
@@ -116,7 +129,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 </div>
 
 <?php if (!empty($errors)): ?>
-    <div class="alert alert-error"><div><?= implode('<br>', array_map('e', $errors)) ?></div></div>
+    <div class="alert alert-error" role="alert"><div><?= implode('<br>', array_map('e', $errors)) ?></div></div>
 <?php endif; ?>
 
 <div class="card">
@@ -127,24 +140,24 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             <?php if ($isEdit): ?><input type="hidden" name="id" value="<?= $id ?>"><?php endif; ?>
             <div class="form-grid">
                 <div class="form-group">
-                    <label class="form-label">Nama Lengkap <span class="req">*</span></label>
-                    <input type="text" name="full_name" class="form-control" value="<?= e($old['full_name']) ?>" required>
+                    <label class="form-label" for="usrFullName">Nama Lengkap <span class="req">*</span></label>
+                    <input type="text" id="usrFullName" name="full_name" class="form-control" value="<?= e($old['full_name']) ?>" maxlength="120" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Username <span class="req">*</span></label>
-                    <input type="text" name="username" class="form-control" value="<?= e($old['username']) ?>" placeholder="contoh: budi_teknisi" required>
+                    <label class="form-label" for="usrUsername">Username <span class="req">*</span></label>
+                    <input type="text" id="usrUsername" name="username" class="form-control" value="<?= e($old['username']) ?>" maxlength="40" placeholder="contoh: budi_teknisi" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Alamat Email <span class="req">*</span></label>
-                    <input type="email" name="email" class="form-control" value="<?= e($old['email']) ?>" required>
+                    <label class="form-label" for="usrEmail">Alamat Email <span class="req">*</span></label>
+                    <input type="email" id="usrEmail" name="email" class="form-control" value="<?= e($old['email']) ?>" maxlength="120" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">No. Telepon / WhatsApp</label>
-                    <input type="text" name="phone" class="form-control" value="<?= e($old['phone']) ?>" placeholder="08xx-xxxx-xxxx">
+                    <label class="form-label" for="usrPhone">No. Telepon / WhatsApp</label>
+                    <input type="text" id="usrPhone" name="phone" class="form-control" value="<?= e($old['phone']) ?>" maxlength="30" placeholder="08xx-xxxx-xxxx">
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Role (RBAC) <span class="req">*</span></label>
-                    <select name="role_id" class="form-control" required>
+                    <label class="form-label" for="usrRole">Role (RBAC) <span class="req">*</span></label>
+                    <select id="usrRole" name="role_id" class="form-control" required>
                         <?php foreach ($roles as $r): ?>
                             <option value="<?= (int) $r['id'] ?>" <?= $old['role_id'] === (int) $r['id'] ? 'selected' : '' ?>>
                                 <?= e($r['name']) ?> (<?= e($r['slug']) ?>)
@@ -153,8 +166,8 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                     </select>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Password <?= $isEdit ? '(Kosongkan jika tidak diubah)' : '<span class="req">*</span>' ?></label>
-                    <input type="password" name="password" class="form-control" <?= $isEdit ? '' : 'required' ?> minlength="6" placeholder="<?= $isEdit ? 'Isi hanya untuk reset password' : 'Minimal 6 karakter' ?>">
+                    <label class="form-label" for="usrPass">Password <?= $isEdit ? '(Kosongkan jika tidak diubah)' : '<span class="req">*</span>' ?></label>
+                    <input type="password" id="usrPass" name="password" class="form-control" <?= $isEdit ? '' : 'required' ?> minlength="6" placeholder="<?= $isEdit ? 'Isi hanya untuk reset password' : 'Minimal 6 karakter' ?>">
                 </div>
                 <div class="form-group full-span">
                     <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;">

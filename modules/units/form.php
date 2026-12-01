@@ -13,12 +13,14 @@ if ($isEdit && !$unit) {
     redirect(url('units'));
 }
 
+$currentTenantId = $isEdit && !empty($unit['tenant_user_id']) ? (int) $unit['tenant_user_id'] : 0;
 $tenants = $db->query(
-    "SELECT u.id, u.full_name, u.email
+    "SELECT u.id, u.full_name, u.email, u.is_active
      FROM users u
      INNER JOIN roles r ON r.id = u.role_id
-     WHERE r.slug = 'tenant' AND u.is_active = 1
-     ORDER BY u.full_name ASC"
+     WHERE (r.slug = 'tenant' AND u.is_active = 1) OR u.id = ?
+     ORDER BY u.full_name ASC",
+    [$currentTenantId]
 );
 
 $errors = [];
@@ -29,7 +31,7 @@ $old = [
     'unit_type'      => $unit['unit_type'] ?? 'Apartemen 2BR',
     'area_sqm'       => (string) ($unit['area_sqm'] ?? '45.0'),
     'status'         => $unit['status'] ?? 'vacant',
-    'tenant_user_id' => $unit['tenant_user_id'] ? (int) $unit['tenant_user_id'] : 0,
+    'tenant_user_id' => $currentTenantId,
     'notes'          => $unit['notes'] ?? '',
 ];
 
@@ -45,11 +47,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $old['tenant_user_id'] = (int) ($_POST['tenant_user_id'] ?? 0);
     $old['notes']          = trim((string) ($_POST['notes'] ?? ''));
 
-    if ($old['unit_code'] === '') $errors[] = 'Kode unit wajib diisi.';
-    if ($old['building_name'] === '') $errors[] = 'Nama gedung/tower wajib diisi.';
-    if ($old['floor'] === '') $errors[] = 'Lantai wajib diisi.';
-    if ($old['unit_type'] === '') $errors[] = 'Tipe unit wajib diisi.';
+    if ($old['unit_code'] === '' || mb_strlen($old['unit_code']) > 30) $errors[] = 'Kode unit wajib diisi (maks 30 karakter).';
+    if ($old['building_name'] === '' || mb_strlen($old['building_name']) > 100) $errors[] = 'Nama gedung/tower wajib diisi (maks 100 karakter).';
+    if ($old['floor'] === '' || mb_strlen($old['floor']) > 30) $errors[] = 'Lantai wajib diisi (maks 30 karakter).';
+    if ($old['unit_type'] === '' || mb_strlen($old['unit_type']) > 60) $errors[] = 'Tipe unit wajib diisi (maks 60 karakter).';
     if (!in_array($old['status'], ['occupied', 'vacant', 'maintenance'], true)) $errors[] = 'Status unit tidak valid.';
+    if ((float) $old['area_sqm'] < 0 || (float) $old['area_sqm'] > 999999.99) $errors[] = 'Luas area tidak valid (0 - 999999.99 m²).';
+    if ($old['status'] === 'vacant' && $old['tenant_user_id'] > 0) {
+        $errors[] = 'Unit berstatus Kosong (Vacant) tidak dapat ditautkan ke penghuni. Ubah status ke Terisi atau kosongkan pilihan penghuni.';
+    }
+    if ($old['tenant_user_id'] > 0) {
+        $validTenant = $db->fetchOne('SELECT id FROM users WHERE id = ?', [$old['tenant_user_id']]);
+        if (!$validTenant) {
+            $errors[] = 'Akun penghuni (tenant) yang dipilih tidak ditemukan.';
+        }
+    }
 
     $dup = $db->fetchOne(
         'SELECT id FROM units WHERE LOWER(unit_code) = LOWER(?) AND id != ?',
@@ -96,7 +108,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 </div>
 
 <?php if (!empty($errors)): ?>
-    <div class="alert alert-error"><div><?= implode('<br>', array_map('e', $errors)) ?></div></div>
+    <div class="alert alert-error" role="alert"><div><?= implode('<br>', array_map('e', $errors)) ?></div></div>
 <?php endif; ?>
 
 <div class="card">
@@ -107,51 +119,51 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             <?php if ($isEdit): ?><input type="hidden" name="id" value="<?= $id ?>"><?php endif; ?>
             <div class="form-grid">
                 <div class="form-group">
-                    <label class="form-label">Kode Unit <span class="req">*</span></label>
-                    <input type="text" name="unit_code" class="form-control" value="<?= e($old['unit_code']) ?>" placeholder="Contoh: TWR-A-601" required>
+                    <label class="form-label" for="unitCode">Kode Unit <span class="req">*</span></label>
+                    <input type="text" id="unitCode" name="unit_code" class="form-control" value="<?= e($old['unit_code']) ?>" maxlength="30" placeholder="Contoh: TWR-A-601" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Gedung / Tower <span class="req">*</span></label>
-                    <input type="text" name="building_name" class="form-control" value="<?= e($old['building_name']) ?>" required>
+                    <label class="form-label" for="unitBuilding">Gedung / Tower <span class="req">*</span></label>
+                    <input type="text" id="unitBuilding" name="building_name" class="form-control" value="<?= e($old['building_name']) ?>" maxlength="100" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Lantai <span class="req">*</span></label>
-                    <input type="text" name="floor" class="form-control" value="<?= e($old['floor']) ?>" placeholder="Contoh: Lantai 6" required>
+                    <label class="form-label" for="unitFloor">Lantai <span class="req">*</span></label>
+                    <input type="text" id="unitFloor" name="floor" class="form-control" value="<?= e($old['floor']) ?>" maxlength="30" placeholder="Contoh: Lantai 6" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Tipe Unit <span class="req">*</span></label>
-                    <select name="unit_type" class="form-control" required>
+                    <label class="form-label" for="unitType">Tipe Unit <span class="req">*</span></label>
+                    <select id="unitType" name="unit_type" class="form-control" required>
                         <?php foreach (['Studio', 'Apartemen 1BR', 'Apartemen 2BR', 'Apartemen 3BR', 'Office Suite', 'Retail / Kios'] as $t): ?>
                             <option value="<?= e($t) ?>" <?= $old['unit_type'] === $t ? 'selected' : '' ?>><?= e($t) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Luas Area (m&sup2;)</label>
-                    <input type="number" step="0.5" min="0" name="area_sqm" class="form-control" value="<?= e($old['area_sqm']) ?>">
+                    <label class="form-label" for="unitArea">Luas Area (m&sup2;)</label>
+                    <input type="number" id="unitArea" step="0.5" min="0" max="999999.99" name="area_sqm" class="form-control" value="<?= e($old['area_sqm']) ?>">
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Status Hunian <span class="req">*</span></label>
-                    <select name="status" class="form-control" required>
+                    <label class="form-label" for="unitStatus">Status Hunian <span class="req">*</span></label>
+                    <select id="unitStatus" name="status" class="form-control" required>
                         <option value="occupied" <?= $old['status'] === 'occupied' ? 'selected' : '' ?>>Terisi (Occupied)</option>
                         <option value="vacant" <?= $old['status'] === 'vacant' ? 'selected' : '' ?>>Kosong (Vacant)</option>
                         <option value="maintenance" <?= $old['status'] === 'maintenance' ? 'selected' : '' ?>>Perbaikan (Maintenance)</option>
                     </select>
                 </div>
                 <div class="form-group full-span">
-                    <label class="form-label">Penghuni (Tenant Terhubung)</label>
-                    <select name="tenant_user_id" class="form-control">
+                    <label class="form-label" for="unitTenant">Penghuni (Tenant Terhubung)</label>
+                    <select id="unitTenant" name="tenant_user_id" class="form-control">
                         <option value="0">-- Tidak Ada / Kosong --</option>
                         <?php foreach ($tenants as $tn): ?>
                             <option value="<?= (int) $tn['id'] ?>" <?= $old['tenant_user_id'] === (int) $tn['id'] ? 'selected' : '' ?>>
-                                <?= e($tn['full_name']) ?> (<?= e($tn['email']) ?>)
+                                <?= e($tn['full_name']) ?> (<?= e($tn['email']) ?>)<?= (int) ($tn['is_active'] ?? 1) === 0 ? ' [Nonaktif]' : '' ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="form-group full-span">
-                    <label class="form-label">Catatan Fasilitas / Keterangan</label>
-                    <textarea name="notes" class="form-control" rows="3"><?= e($old['notes']) ?></textarea>
+                    <label class="form-label" for="unitNotes">Catatan Fasilitas / Keterangan</label>
+                    <textarea id="unitNotes" name="notes" class="form-control" rows="3"><?= e($old['notes']) ?></textarea>
                 </div>
             </div>
             <div class="form-actions">

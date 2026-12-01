@@ -19,6 +19,8 @@ $ratingSql = $scopeWhere === ''
     ? 'SELECT AVG(rating) AS avg_rating, COUNT(rating) AS rated_cnt FROM complaints WHERE rating IS NOT NULL'
     : "SELECT AVG(c.rating) AS avg_rating, COUNT(c.rating) AS rated_cnt FROM complaints c {$scopeWhere} AND c.rating IS NOT NULL";
 
+$today = date('Y-m-d');
+
 // Gabungkan seluruh 8 query dashboard ke dalam 1 HTTP pipeline round-trip (optimal untuk Turso & MySQL)
 [$statusRows, $ratingRows, $catRows, $recentComplaints, $announcements, $unitCntRows, $userCntRows, $roleCntRows] = $db->queryBatch([
     ['sql' => "SELECT c.status, COUNT(*) AS total FROM complaints c {$scopeWhere} GROUP BY c.status", 'params' => $scopeParams],
@@ -32,7 +34,7 @@ $ratingSql = $scopeWhere === ''
         'params' => $canViewAll ? [] : [(int) $user['id'], (int) $user['id']],
     ],
     [
-        'sql'    => "SELECT c.id, c.ticket_number, c.title, c.priority, c.status, c.due_at, c.created_at,
+        'sql'    => "SELECT c.id, c.ticket_number, c.title, c.priority, c.status, c.due_at, c.resolved_at, c.created_at,
                             u.unit_code, cat.name AS category_name, t.full_name AS tenant_name, tech.full_name AS tech_name
                      FROM complaints c
                      INNER JOIN units u ON u.id = c.unit_id
@@ -48,10 +50,10 @@ $ratingSql = $scopeWhere === ''
         'sql'    => 'SELECT a.*, u.full_name AS creator_name
                      FROM announcements a
                      LEFT JOIN users u ON u.id = a.created_by
-                     WHERE a.is_published = 1
+                     WHERE a.is_published = 1 AND a.start_date <= ? AND a.end_date >= ?
                      ORDER BY a.start_date DESC, a.id DESC
                      LIMIT 4',
-        'params' => [],
+        'params' => [$today, $today],
     ],
     ['sql' => 'SELECT COUNT(*) AS cnt FROM units', 'params' => []],
     ['sql' => 'SELECT COUNT(*) AS cnt FROM users WHERE is_active = 1', 'params' => []],
@@ -114,7 +116,15 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
     <div class="kpi-card">
         <span class="kpi-label">Total Tiket Complaint</span>
         <div class="kpi-value"><?= $totalComplaints ?></div>
-        <div class="kpi-foot"><?= $canViewAll ? "{$totalUnits} unit &middot; {$totalUsers} akun aktif &middot; {$totalRoles} role" : 'Total laporan pada akun/unit Anda' ?></div>
+        <div class="kpi-foot"><?php
+            if ($canViewAll) {
+                echo "{$totalUnits} unit &middot; {$totalUsers} akun aktif &middot; {$totalRoles} role";
+            } elseif (($user['role_slug'] ?? '') === 'technician') {
+                echo 'Total tiket yang ditugaskan kepada Anda';
+            } else {
+                echo 'Total laporan pada akun/unit Anda';
+            }
+        ?></div>
     </div>
 
     <div class="kpi-card">
@@ -142,9 +152,13 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             <h3>Distribusi Tiket per Status</h3>
         </div>
         <div class="card-body">
-            <div class="chart-wrap">
-                <canvas id="statusChart"></canvas>
-            </div>
+            <?php if ($totalComplaints === 0): ?>
+                <div class="chart-empty">Belum ada data distribusi tiket untuk ditampilkan.</div>
+            <?php else: ?>
+                <div class="chart-wrap">
+                    <canvas id="statusChart"></canvas>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -194,7 +208,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                         </td>
                         <td><?= priorityBadge((string) $item['priority']) ?></td>
                         <td><?= complaintStatusBadge((string) $item['status']) ?></td>
-                        <td><?= slaBadge($item['due_at'] ? (string) $item['due_at'] : null, (string) $item['status']) ?></td>
+                        <td><?= slaBadge($item['due_at'] ? (string) $item['due_at'] : null, (string) $item['status'], !empty($item['resolved_at']) ? (string) $item['resolved_at'] : null) ?></td>
                     </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>
@@ -234,35 +248,41 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 (function () {
     if (typeof Chart === 'undefined') return;
 
-    const statusData = <?= json_encode([
-        $counts['open'],
-        $counts['assigned'],
-        $counts['in_progress'],
-        $counts['resolved'],
-        $counts['closed'],
-        $counts['rejected'],
-    ]) ?>;
+    const statusCanvas = document.getElementById('statusChart');
+    if (statusCanvas) {
+        const statusData = <?= json_encode([
+            $counts['open'],
+            $counts['assigned'],
+            $counts['in_progress'],
+            $counts['resolved'],
+            $counts['closed'],
+            $counts['rejected'],
+        ]) ?>;
 
-    new Chart(document.getElementById('statusChart'), {
-        type: 'doughnut',
-        data: {
-            labels: ['Open', 'Ditugaskan', 'Dikerjakan', 'Selesai', 'Ditutup', 'Ditolak'],
-            datasets: [{
-                data: statusData,
-                backgroundColor: ['#d97706', '#3b82f6', '#6366f1', '#0f766e', '#64748b', '#b91c1c'],
-                borderWidth: 2,
-                borderColor: '#ffffff'
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            cutout: '66%',
-            plugins: {
-                legend: { position: 'right', labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'circle', padding: 14, color: '#475569', font: { size: 12 } } }
+        new Chart(statusCanvas, {
+            type: 'doughnut',
+            data: {
+                labels: ['Open', 'Ditugaskan', 'Dikerjakan', 'Selesai', 'Ditutup', 'Ditolak'],
+                datasets: [{
+                    data: statusData,
+                    backgroundColor: ['#d97706', '#3b82f6', '#6366f1', '#0f766e', '#64748b', '#b91c1c'],
+                    borderWidth: 2,
+                    borderColor: '#ffffff'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '66%',
+                plugins: {
+                    legend: {
+                        position: window.innerWidth < 540 ? 'bottom' : 'right',
+                        labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'circle', padding: 14, color: '#475569', font: { size: 12 } }
+                    }
+                }
             }
-        }
-    });
+        });
+    }
 
     const catLabels = <?= json_encode(array_map(static fn($r) => (string) $r['name'], $catRows), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
     const catValues = <?= json_encode(array_map(static fn($r) => (int) $r['total'], $catRows), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;

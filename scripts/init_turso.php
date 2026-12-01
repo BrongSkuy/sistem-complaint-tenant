@@ -101,7 +101,7 @@ $chunks = array_chunk($stmts, $chunkSize);
 foreach ($chunks as $idx => $chunk) {
     $batch = array_map(static fn(string $s) => ['sql' => $s, 'params' => []], $chunk);
     try {
-        $db->executeBatch($batch);
+        $db->executeBatch($batch, false);
         echo sprintf("  [OK] Batch %d/%d (%d statements)\n", $idx + 1, count($chunks), count($chunk));
     } catch (Throwable $e) {
         fwrite(STDERR, sprintf("[FAIL] Batch %d gagal: %s\n", $idx + 1, $e->getMessage()));

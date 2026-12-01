@@ -5,6 +5,9 @@ $u = Auth::user();
 $isPage = static function (array $pages) use ($activePage): string {
     return in_array($activePage, $pages, true) ? 'active' : '';
 };
+$ariaCurrent = static function (array $pages) use ($activePage): string {
+    return in_array($activePage, $pages, true) ? ' aria-current="page"' : '';
+};
 ?>
 <aside class="sidebar" id="appSidebar" aria-label="Navigasi utama">
     <div class="sidebar-brand">
@@ -97,7 +100,7 @@ $isPage = static function (array $pages) use ($activePage): string {
             </div>
         </div>
         <div class="sidebar-actions">
-            <a href="<?= e(url('profile')) ?>">Profil</a>
+            <a href="<?= e(url('profile')) ?>" class="<?= $isPage(['profile']) ?>"<?= $ariaCurrent(['profile']) ?>>Profil</a>
             <form method="post" action="<?= e(url('logout')) ?>" class="logout-form">
                 <?= CSRF::field() ?>
                 <button type="submit" class="logout-link">Keluar</button>

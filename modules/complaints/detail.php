@@ -38,29 +38,49 @@ if (!$canViewAll && !$isOwner && !$isAssigned) {
     exit;
 }
 
-// Proses Aksi POST pada Detail Tiket
+$oldFormKey = '_old_detail_' . $id;
+$savedOld = $_SESSION[$oldFormKey] ?? [];
+unset($_SESSION[$oldFormKey]);
+
+// Proses Aksi POST pada Detail Tiket (dengan penegakan State Machine & Kepemilikan Penugasan)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     CSRF::requireValid();
     $action = (string) ($_POST['action'] ?? '');
     $ts = now();
+    $oldStatus = (string) $complaint['status'];
 
     if ($action === 'assign') {
         RBAC::requirePermission('complaints.assign');
+        if (in_array($oldStatus, ['closed', 'rejected'], true)) {
+            flash('error', 'Tiket yang sudah ditutup atau ditolak tidak dapat ditugaskan ulang.');
+            redirect(url('complaint_detail', ['id' => $id]));
+        }
+
         $techId = (int) ($_POST['assigned_to'] ?? 0);
         $priority = (string) ($_POST['priority'] ?? $complaint['priority']);
         $note = trim((string) ($_POST['note'] ?? ''));
 
+        if (!in_array($priority, ['low', 'medium', 'high', 'urgent'], true)) {
+            $priority = (string) $complaint['priority'];
+        }
         if ($techId <= 0) {
+            $_SESSION[$oldFormKey] = ['assign_note' => $note, 'assign_priority' => $priority];
             flash('error', 'Pilih teknisi yang akan ditugaskan.');
             redirect(url('complaint_detail', ['id' => $id]));
         }
-        $tech = $db->fetchOne('SELECT id, full_name FROM users WHERE id = ? AND is_active = 1', [$techId]);
+        $tech = $db->fetchOne(
+            "SELECT u.id, u.full_name
+             FROM users u
+             INNER JOIN roles r ON r.id = u.role_id
+             WHERE u.id = ? AND u.is_active = 1 AND r.slug IN ('technician', 'building_manager', 'super_admin')",
+            [$techId]
+        );
         if (!$tech) {
-            flash('error', 'Teknisi tidak valid.');
+            $_SESSION[$oldFormKey] = ['assign_note' => $note, 'assign_priority' => $priority];
+            flash('error', 'Akun teknisi tidak valid atau tidak berwenang menangani tiket.');
             redirect(url('complaint_detail', ['id' => $id]));
         }
 
-        $oldStatus = (string) $complaint['status'];
         $newStatus = in_array($oldStatus, ['open', 'assigned'], true) ? 'assigned' : $oldStatus;
 
         $db->execute(
@@ -80,14 +100,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'reject') {
         RBAC::requirePermission('complaints.assign');
+        if (!in_array($oldStatus, ['open', 'assigned'], true)) {
+            flash('error', 'Hanya tiket berstatus Open atau Ditugaskan yang dapat ditolak.');
+            redirect(url('complaint_detail', ['id' => $id]));
+        }
         $reason = trim((string) ($_POST['reason'] ?? ''));
         if ($reason === '') {
             flash('error', 'Alasan penolakan wajib diisi.');
             redirect(url('complaint_detail', ['id' => $id]));
         }
-        $oldStatus = (string) $complaint['status'];
         $db->execute(
-            'UPDATE complaints SET status = ?, resolution_notes = ?, closed_at = ?, updated_at = ? WHERE id = ?',
+            'UPDATE complaints SET status = ?, assigned_to = NULL, resolution_notes = ?, closed_at = ?, updated_at = ? WHERE id = ?',
             ['rejected', $reason, $ts, $ts, $id]
         );
         $db->execute(
@@ -102,35 +125,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'progress') {
         RBAC::requirePermission('complaints.process');
+        $canManageAssign = can('complaints.assign');
+        if (!in_array($oldStatus, ['assigned', 'in_progress', 'resolved'], true) && !($canManageAssign && $oldStatus === 'open')) {
+            flash('error', 'Status tiket saat ini tidak mengizinkan pembaruan progres pengerjaan.');
+            redirect(url('complaint_detail', ['id' => $id]));
+        }
+        if (!$canManageAssign && !$isAssigned) {
+            flash('error', 'Anda hanya dapat memperbarui progres tiket yang ditugaskan kepada Anda.');
+            redirect(url('complaint_detail', ['id' => $id]));
+        }
+
         $newStatus = (string) ($_POST['new_status'] ?? 'in_progress');
         $resNotes = trim((string) ($_POST['resolution_notes'] ?? ''));
         if (!in_array($newStatus, ['in_progress', 'resolved'], true)) {
+            $_SESSION[$oldFormKey] = ['resolution_notes' => $resNotes, 'new_status' => 'in_progress'];
             flash('error', 'Status pengerjaan tidak valid.');
             redirect(url('complaint_detail', ['id' => $id]));
         }
         if ($resNotes === '') {
+            $_SESSION[$oldFormKey] = ['resolution_notes' => $resNotes, 'new_status' => $newStatus];
             flash('error', 'Catatan tindakan perbaikan wajib diisi.');
             redirect(url('complaint_detail', ['id' => $id]));
         }
 
-        $photoAfterId = $complaint['photo_after_id'] ? (int) $complaint['photo_after_id'] : null;
+        $oldPhotoAfter = $complaint['photo_after_id'] ? (int) $complaint['photo_after_id'] : null;
+        $photoAfterId = $oldPhotoAfter;
         if (isset($_FILES['photo_after']) && ($_FILES['photo_after']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             $up = saveComplaintMedia($_FILES['photo_after'], $id, 'after', (int) $user['id']);
             if (!$up['ok']) {
+                $_SESSION[$oldFormKey] = ['resolution_notes' => $resNotes, 'new_status' => $newStatus];
                 flash('error', $up['error']);
                 redirect(url('complaint_detail', ['id' => $id]));
             }
             $photoAfterId = (int) $up['id'];
         }
 
-        $oldStatus = (string) $complaint['status'];
-        $resolvedAt = $newStatus === 'resolved' ? $ts : ($complaint['resolved_at'] ?: null);
+        if ($newStatus === 'in_progress') {
+            $resolvedAt = null;
+        } else {
+            $resolvedAt = ($oldStatus === 'resolved' && !empty($complaint['resolved_at']))
+                ? (string) $complaint['resolved_at']
+                : $ts;
+        }
         $assignedTo = $complaint['assigned_to'] ? (int) $complaint['assigned_to'] : (int) $user['id'];
 
         $db->execute(
             'UPDATE complaints SET status = ?, assigned_to = ?, resolution_notes = ?, photo_after_id = ?, resolved_at = ?, updated_at = ? WHERE id = ?',
             [$newStatus, $assignedTo, $resNotes, $photoAfterId, $resolvedAt, $ts, $id]
         );
+        if ($oldPhotoAfter !== null && $oldPhotoAfter !== $photoAfterId) {
+            $db->execute('DELETE FROM complaint_media WHERE id = ? AND complaint_id = ?', [$oldPhotoAfter, $id]);
+        }
         $db->execute(
             'INSERT INTO complaint_logs (complaint_id, user_id, action_type, old_status, new_status, note, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -143,6 +188,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'close_rate') {
         RBAC::requirePermission('complaints.close');
+        if ($oldStatus !== 'resolved') {
+            flash('error', 'Tiket hanya dapat dikonfirmasi selesai dan diberi rating saat berstatus Selesai (Resolved).');
+            redirect(url('complaint_detail', ['id' => $id]));
+        }
         if (!$canViewAll && !$isOwner) {
             flash('error', 'Anda hanya dapat menutup tiket milik sendiri.');
             redirect(url('complaint_detail', ['id' => $id]));
@@ -151,7 +200,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $feedback = trim((string) ($_POST['feedback_text'] ?? ''));
         if ($rating < 1 || $rating > 5) $rating = 5;
 
-        $oldStatus = (string) $complaint['status'];
         $db->execute(
             'UPDATE complaints SET status = ?, rating = ?, feedback_text = ?, closed_at = ?, updated_at = ? WHERE id = ?',
             ['closed', $rating, $feedback !== '' ? $feedback : null, $ts, $ts, $id]
@@ -203,7 +251,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     ],
 ]);
 
-$canEdit = can('complaints.edit') && ($canViewAll || ($isOwner && $complaint['status'] === 'open'));
+$canEdit = can('complaints.edit')
+    && !in_array($complaint['status'], ['closed', 'rejected'], true)
+    && ($canViewAll || ($isOwner && $complaint['status'] === 'open'));
+$canManageAssign = can('complaints.assign');
+$canShowProcess = can('complaints.process')
+    && (in_array($complaint['status'], ['assigned', 'in_progress', 'resolved'], true) || ($canManageAssign && $complaint['status'] === 'open'))
+    && ($isAssigned || $canManageAssign);
+$prefillResNotes = (string) ($savedOld['resolution_notes'] ?? $complaint['resolution_notes'] ?? '');
+$prefillNewStatus = (string) ($savedOld['new_status'] ?? ($complaint['status'] === 'resolved' ? 'resolved' : 'in_progress'));
+$prefillAssignNote = (string) ($savedOld['assign_note'] ?? '');
+$prefillAssignPriority = (string) ($savedOld['assign_priority'] ?? $complaint['priority']);
 
 $pageTitle = 'Detail Tiket ' . $complaint['ticket_number'];
 require dirname(__DIR__, 2) . '/views/layouts/header.php';
@@ -214,13 +272,14 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             <span class="ticket-code" style="font-size:14px;"><?= e($complaint['ticket_number']) ?></span>
             <?= complaintStatusBadge((string) $complaint['status']) ?>
             <?= priorityBadge((string) $complaint['priority']) ?>
-            <?= slaBadge($complaint['due_at'] ? (string) $complaint['due_at'] : null, (string) $complaint['status']) ?>
+            <?= slaBadge($complaint['due_at'] ? (string) $complaint['due_at'] : null, (string) $complaint['status'], !empty($complaint['resolved_at']) ? (string) $complaint['resolved_at'] : null) ?>
         </div>
         <h2><?= e($complaint['title']) ?></h2>
         <p class="page-subtitle">Dilaporkan pada <?= e(formatDateTime((string) $complaint['created_at'])) ?> oleh <strong><?= e($complaint['tenant_name']) ?></strong></p>
     </div>
-    <div class="page-actions">
+    <div class="page-actions no-print">
         <a class="btn btn-outline btn-sm" href="<?= e(url('complaints')) ?>">&larr; Daftar Tiket</a>
+        <button type="button" class="btn btn-outline btn-sm" data-print>Cetak Tiket</button>
         <?php if ($canEdit): ?>
             <a class="btn btn-outline btn-sm" href="<?= e(url('complaint_edit', ['id' => $id])) ?>">Edit Tiket</a>
         <?php endif; ?>
@@ -239,12 +298,12 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
         <div class="card">
             <div class="card-header"><h3>Uraian Keluhan &amp; Bukti Foto</h3></div>
             <div class="card-body">
-                <p style="margin:0 0 14px;white-space:pre-line;"><?= e($complaint['description']) ?></p>
+                <p class="prose-wrap" style="margin:0 0 14px;white-space:pre-line;"><?= e($complaint['description']) ?></p>
 
                 <?php if (!empty($complaint['resolution_notes'])): ?>
                     <div style="background:var(--teal-50);border:1px solid #99f6e4;border-radius:8px;padding:12px 14px;margin-bottom:14px;">
                         <strong style="display:block;font-size:12px;text-transform:uppercase;color:var(--teal-800);margin-bottom:4px;">Catatan Penanganan / Resolusi</strong>
-                        <div style="white-space:pre-line;color:var(--navy-800);"><?= e($complaint['resolution_notes']) ?></div>
+                        <div class="prose-wrap" style="white-space:pre-line;color:var(--navy-800);"><?= e($complaint['resolution_notes']) ?></div>
                     </div>
                 <?php endif; ?>
 
@@ -253,7 +312,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                         <strong style="display:block;font-size:12px;text-transform:uppercase;color:var(--amber-700);margin-bottom:4px;">Penilaian Kepuasan Tenant</strong>
                         <div><?= renderStars((int) $complaint['rating']) ?></div>
                         <?php if (!empty($complaint['feedback_text'])): ?>
-                            <p style="margin:6px 0 0;color:var(--navy-800);font-style:italic;">"<?= e($complaint['feedback_text']) ?>"</p>
+                            <p class="prose-wrap" style="margin:6px 0 0;color:var(--navy-800);font-style:italic;">"<?= e($complaint['feedback_text']) ?>"</p>
                         <?php endif; ?>
                     </div>
                 <?php endif; ?>
@@ -280,16 +339,19 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
         <div class="card">
             <div class="card-header"><h3>Timeline Progres &amp; Komunikasi (<?= count($logs) ?>)</h3></div>
             <div class="card-body">
-                <form method="post" action="<?= e(url('complaint_detail', ['id' => $id])) ?>" style="margin-bottom:20px;">
+                <form class="no-print" method="post" action="<?= e(url('complaint_detail', ['id' => $id])) ?>" style="margin-bottom:20px;">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="action" value="comment">
                     <div class="form-group" style="margin-bottom:8px;">
-                        <label class="form-label">Tambah Komentar / Pembaruan</label>
-                        <textarea name="note" class="form-control" rows="2" placeholder="Tulis pesan tindak lanjut untuk penghuni, manager, atau teknisi..." required></textarea>
+                        <label class="form-label" for="commentNoteInput">Tambah Komentar / Pembaruan</label>
+                        <textarea id="commentNoteInput" name="note" class="form-control" rows="2" placeholder="Tulis pesan tindak lanjut untuk penghuni, manager, atau teknisi..." required></textarea>
                     </div>
                     <button type="submit" class="btn btn-outline btn-sm">Kirim Komentar</button>
                 </form>
 
+                <?php if (empty($logs)): ?>
+                    <p class="text-muted mb-0">Belum ada riwayat aktivitas pada tiket ini.</p>
+                <?php else: ?>
                 <ul class="timeline">
                     <?php foreach ($logs as $lg): ?>
                     <li class="timeline-item">
@@ -310,6 +372,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                     </li>
                     <?php endforeach; ?>
                 </ul>
+                <?php endif; ?>
             </div>
         </div>
     </div>
@@ -351,16 +414,16 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             </div>
         </div>
 
-        <?php if (can('complaints.assign') && !in_array($complaint['status'], ['closed', 'rejected'], true)): ?>
-        <div class="card">
+        <?php if ($canManageAssign && !in_array($complaint['status'], ['closed', 'rejected'], true)): ?>
+        <div class="card no-print">
             <div class="card-header"><h3>Penugasan Teknisi (Manager)</h3></div>
             <div class="card-body">
                 <form method="post" action="<?= e(url('complaint_detail', ['id' => $id])) ?>">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="action" value="assign">
                     <div class="form-group">
-                        <label class="form-label">Pilih Teknisi <span class="req">*</span></label>
-                        <select name="assigned_to" class="form-control" required>
+                        <label class="form-label" for="assignTechSelect">Pilih Teknisi <span class="req">*</span></label>
+                        <select id="assignTechSelect" name="assigned_to" class="form-control" required>
                             <option value="">-- Pilih Teknisi --</option>
                             <?php foreach ($technicians as $t): ?>
                                 <option value="<?= (int) $t['id'] ?>" <?= (int) ($complaint['assigned_to'] ?? 0) === (int) $t['id'] ? 'selected' : '' ?>>
@@ -370,28 +433,28 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                         </select>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Prioritas</label>
-                        <select name="priority" class="form-control">
+                        <label class="form-label" for="assignPrioritySelect">Prioritas</label>
+                        <select id="assignPrioritySelect" name="priority" class="form-control">
                             <?php foreach (['low', 'medium', 'high', 'urgent'] as $pr): ?>
-                                <option value="<?= e($pr) ?>" <?= $complaint['priority'] === $pr ? 'selected' : '' ?>><?= e(priorityLabel($pr)) ?></option>
+                                <option value="<?= e($pr) ?>" <?= $prefillAssignPriority === $pr ? 'selected' : '' ?>><?= e(priorityLabel($pr)) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Instruksi Penugasan</label>
-                        <input type="text" name="note" class="form-control" placeholder="Catatan singkat untuk teknisi...">
+                        <label class="form-label" for="assignNoteInput">Instruksi Penugasan</label>
+                        <input type="text" id="assignNoteInput" name="note" class="form-control" value="<?= e($prefillAssignNote) ?>" placeholder="Catatan singkat untuk teknisi...">
                     </div>
                     <button type="submit" class="btn btn-navy" style="width:100%;">Simpan Penugasan</button>
                 </form>
 
-                <?php if ($complaint['status'] === 'open'): ?>
+                <?php if (in_array($complaint['status'], ['open', 'assigned'], true)): ?>
                 <hr style="border:none;border-top:1px solid var(--slate-200);margin:16px 0;">
-                <form method="post" action="<?= e(url('complaint_detail', ['id' => $id])) ?>" data-confirm="Yakin ingin menolak tiket <?= e($complaint['ticket_number']) ?>? Status tiket akan berubah menjadi Ditolak." data-confirm-label="Ya, Tolak Tiket">
+                <form method="post" action="<?= e(url('complaint_detail', ['id' => $id])) ?>" data-confirm="Yakin ingin menolak tiket <?= e($complaint['ticket_number']) ?>? Status tiket akan berubah menjadi Ditolak." data-confirm-title="Konfirmasi Penolakan Tiket" data-confirm-label="Ya, Tolak Tiket" data-confirm-variant="warning">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="action" value="reject">
                     <div class="form-group">
-                        <label class="form-label">Tolak Tiket (Jika Tidak Valid)</label>
-                        <input type="text" name="reason" class="form-control" placeholder="Alasan penolakan..." required>
+                        <label class="form-label" for="rejectReasonInput">Tolak Tiket (Jika Tidak Valid)</label>
+                        <input type="text" id="rejectReasonInput" name="reason" class="form-control" placeholder="Alasan penolakan..." pattern=".*\S.*" required>
                     </div>
                     <button type="submit" class="btn btn-danger-outline btn-sm" style="width:100%;">Tolak Tiket</button>
                 </form>
@@ -400,27 +463,27 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
         </div>
         <?php endif; ?>
 
-        <?php if (can('complaints.process') && !in_array($complaint['status'], ['closed', 'rejected'], true)): ?>
-        <div class="card">
+        <?php if ($canShowProcess): ?>
+        <div class="card no-print">
             <div class="card-header"><h3>Update Pengerjaan Teknisi</h3></div>
             <div class="card-body">
                 <form method="post" action="<?= e(url('complaint_detail', ['id' => $id])) ?>" enctype="multipart/form-data">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="action" value="progress">
                     <div class="form-group">
-                        <label class="form-label">Ubah Status Pengerjaan <span class="req">*</span></label>
-                        <select name="new_status" class="form-control" required>
-                            <option value="in_progress" <?= $complaint['status'] === 'in_progress' ? 'selected' : '' ?>>Sedang Dikerjakan (In Progress)</option>
-                            <option value="resolved" <?= $complaint['status'] === 'resolved' ? 'selected' : '' ?>>Selesai Diperbaiki (Resolved)</option>
+                        <label class="form-label" for="progressStatusSelect">Ubah Status Pengerjaan <span class="req">*</span></label>
+                        <select id="progressStatusSelect" name="new_status" class="form-control" required>
+                            <option value="in_progress" <?= $prefillNewStatus === 'in_progress' ? 'selected' : '' ?>>Sedang Dikerjakan (In Progress)</option>
+                            <option value="resolved" <?= $prefillNewStatus === 'resolved' ? 'selected' : '' ?>>Selesai Diperbaiki (Resolved)</option>
                         </select>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Catatan Tindakan Perbaikan <span class="req">*</span></label>
-                        <textarea name="resolution_notes" class="form-control" rows="3" placeholder="Jelaskan tindakan yang dilakukan atau sparepart yang diganti..." required><?= e($complaint['resolution_notes']) ?></textarea>
+                        <label class="form-label" for="progressNotesInput">Catatan Tindakan Perbaikan <span class="req">*</span></label>
+                        <textarea id="progressNotesInput" name="resolution_notes" class="form-control" rows="3" placeholder="Jelaskan tindakan yang dilakukan atau sparepart yang diganti..." required><?= e($prefillResNotes) ?></textarea>
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="photoAfterInput">Upload Foto Bukti Sesudah Perbaikan</label>
-                        <label class="file-dropzone" for="photoAfterInput">
+                        <div class="file-dropzone" data-dropzone>
                             <span class="file-dropzone-icon" aria-hidden="true">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                             </span>
@@ -429,8 +492,9 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                                 <span class="file-dropzone-sub">Opsional &middot; JPG, PNG, WEBP maks 2 MB</span>
                             </span>
                             <img class="file-dropzone-preview" alt="Pratinjau foto selesai">
+                            <button type="button" class="btn btn-outline btn-xs file-dropzone-clear" hidden>Batalkan</button>
                             <input type="file" id="photoAfterInput" name="photo_after" accept="image/jpeg,image/png,image/webp">
-                        </label>
+                        </div>
                     </div>
                     <button type="submit" class="btn btn-primary" style="width:100%;">Simpan Progres Pengerjaan</button>
                 </form>
@@ -439,15 +503,15 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
         <?php endif; ?>
 
         <?php if (can('complaints.close') && $complaint['status'] === 'resolved' && ($isOwner || $canViewAll)): ?>
-        <div class="card">
+        <div class="card no-print">
             <div class="card-header"><h3>Konfirmasi Selesai &amp; Beri Rating</h3></div>
             <div class="card-body">
                 <form method="post" action="<?= e(url('complaint_detail', ['id' => $id])) ?>">
                     <?= CSRF::field() ?>
                     <input type="hidden" name="action" value="close_rate">
                     <div class="form-group">
-                        <label class="form-label">Penilaian Layanan <span class="req">*</span></label>
-                        <div class="star-picker">
+                        <span class="form-label">Penilaian Layanan <span class="req">*</span></span>
+                        <div class="star-picker" role="radiogroup" aria-label="Penilaian Layanan 1 sampai 5 bintang">
                             <?php for ($s = 5; $s >= 1; $s--): ?>
                                 <input type="radio" id="star<?= $s ?>" name="rating" value="<?= $s ?>" <?= $s === 5 ? 'checked' : '' ?>>
                                 <label for="star<?= $s ?>" title="<?= $s ?> bintang">&#9733;</label>
@@ -455,8 +519,8 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                         </div>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Ulasan / Masukan</label>
-                        <textarea name="feedback_text" class="form-control" rows="3" placeholder="Tulis pengalaman Anda terkait kecepatan & kualitas perbaikan..."></textarea>
+                        <label class="form-label" for="closeFeedbackInput">Ulasan / Masukan</label>
+                        <textarea id="closeFeedbackInput" name="feedback_text" class="form-control" rows="3" placeholder="Tulis pengalaman Anda terkait kecepatan & kualitas perbaikan..."></textarea>
                     </div>
                     <button type="submit" class="btn btn-primary" style="width:100%;">Konfirmasi &amp; Tutup Tiket</button>
                 </form>

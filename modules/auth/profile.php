@@ -5,6 +5,10 @@ Auth::requireAuth();
 $db = Database::getInstance();
 $user = Auth::user();
 $errors = [];
+$oldProfile = [
+    'full_name' => (string) $user['full_name'],
+    'phone'     => (string) ($user['phone'] ?? ''),
+];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     CSRF::requireValid();
@@ -13,9 +17,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'profile') {
         $fullName = trim((string) ($_POST['full_name'] ?? ''));
         $phone = trim((string) ($_POST['phone'] ?? ''));
+        $oldProfile['full_name'] = $fullName;
+        $oldProfile['phone'] = $phone;
 
-        if ($fullName === '') {
-            $errors[] = 'Nama lengkap wajib diisi.';
+        if ($fullName === '' || mb_strlen($fullName) > 120) {
+            $errors[] = 'Nama lengkap wajib diisi (maks 120 karakter).';
+        }
+        if (mb_strlen($phone) > 30) {
+            $errors[] = 'Nomor telepon maksimal 30 karakter.';
         }
 
         if (empty($errors)) {
@@ -44,10 +53,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if (empty($errors)) {
+            $newHash = password_hash($newPass, PASSWORD_BCRYPT);
             $db->execute(
                 'UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?',
-                [password_hash($newPass, PASSWORD_BCRYPT), now(), (int) $user['id']]
+                [$newHash, now(), (int) $user['id']]
             );
+            Auth::refreshPasswordSignature($newHash);
             Logger::log('update_password', 'profile', (int) $user['id'], 'Mengubah password akun pribadi.');
             flash('success', 'Password berhasil diperbarui.');
             redirect(url('profile'));
@@ -69,7 +80,7 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
 </div>
 
 <?php if (!empty($errors)): ?>
-    <div class="alert alert-error">
+    <div class="alert alert-error" role="alert">
         <div><?= implode('<br>', array_map('e', $errors)) ?></div>
     </div>
 <?php endif; ?>
@@ -82,20 +93,20 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                 <?= CSRF::field() ?>
                 <input type="hidden" name="action" value="profile">
                 <div class="form-group">
-                    <label class="form-label">Nama Lengkap <span class="req">*</span></label>
-                    <input type="text" name="full_name" class="form-control" value="<?= e($user['full_name']) ?>" required>
+                    <label class="form-label" for="profFullName">Nama Lengkap <span class="req">*</span></label>
+                    <input type="text" id="profFullName" name="full_name" class="form-control" value="<?= e($oldProfile['full_name']) ?>" maxlength="120" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Username</label>
-                    <input type="text" class="form-control" value="<?= e($user['username']) ?>" disabled>
+                    <label class="form-label" for="profUsername">Username</label>
+                    <input type="text" id="profUsername" class="form-control" value="<?= e($user['username']) ?>" disabled>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Email</label>
-                    <input type="email" class="form-control" value="<?= e($user['email']) ?>" disabled>
+                    <label class="form-label" for="profEmail">Email</label>
+                    <input type="email" id="profEmail" class="form-control" value="<?= e($user['email']) ?>" disabled>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Nomor Telepon / WhatsApp</label>
-                    <input type="text" name="phone" class="form-control" value="<?= e($user['phone']) ?>">
+                    <label class="form-label" for="profPhone">Nomor Telepon / WhatsApp</label>
+                    <input type="text" id="profPhone" name="phone" class="form-control" value="<?= e($oldProfile['phone']) ?>" maxlength="30">
                 </div>
                 <button type="submit" class="btn btn-primary">Simpan Profil</button>
             </form>
@@ -109,16 +120,16 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                 <?= CSRF::field() ?>
                 <input type="hidden" name="action" value="password">
                 <div class="form-group">
-                    <label class="form-label">Password Lama <span class="req">*</span></label>
-                    <input type="password" name="old_password" class="form-control" required>
+                    <label class="form-label" for="profOldPass">Password Lama <span class="req">*</span></label>
+                    <input type="password" id="profOldPass" name="old_password" class="form-control" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Password Baru <span class="req">*</span></label>
-                    <input type="password" name="new_password" class="form-control" minlength="6" required>
+                    <label class="form-label" for="profNewPass">Password Baru <span class="req">*</span></label>
+                    <input type="password" id="profNewPass" name="new_password" class="form-control" minlength="6" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Konfirmasi Password Baru <span class="req">*</span></label>
-                    <input type="password" name="confirm_password" class="form-control" minlength="6" required>
+                    <label class="form-label" for="profConfirmPass">Konfirmasi Password Baru <span class="req">*</span></label>
+                    <input type="password" id="profConfirmPass" name="confirm_password" class="form-control" minlength="6" required>
                 </div>
                 <button type="submit" class="btn btn-navy">Perbarui Password</button>
             </form>

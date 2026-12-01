@@ -98,6 +98,6 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
             </tbody>
         </table>
     </div>
-    <?= renderPagination($meta, 'activity_logs', array_filter(['module' => $moduleFilter])) ?>
+    <?= renderPagination($meta, 'activity_logs', ['module' => $moduleFilter]) ?>
 </div>
 <?php require dirname(__DIR__, 2) . '/views/layouts/footer.php'; ?>

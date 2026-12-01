@@ -23,6 +23,58 @@ function now(): string
     return date('Y-m-d H:i:s');
 }
 
+function clientIp(): string
+{
+    $isVercel = getenv('VERCEL') === '1' || ($_SERVER['VERCEL'] ?? '') === '1';
+    if ($isVercel) {
+        $raw = (string) ($_SERVER['HTTP_X_VERCEL_FORWARDED_FOR'] ?? $_SERVER['HTTP_X_REAL_IP'] ?? $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
+        if (str_contains($raw, ',')) {
+            $raw = trim(explode(',', $raw)[0]);
+        }
+        $valid = filter_var($raw, FILTER_VALIDATE_IP);
+        if ($valid !== false) {
+            return substr($valid, 0, 45);
+        }
+    }
+    $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $validRemote = filter_var($remote, FILTER_VALIDATE_IP);
+    return substr($validRemote !== false ? $validRemote : '0.0.0.0', 0, 45);
+}
+
+function isValidDateYmd(string $date): bool
+{
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        return false;
+    }
+    $dt = DateTime::createFromFormat('!Y-m-d', $date);
+    return $dt !== false && $dt->format('Y-m-d') === $date;
+}
+
+function defaultHomePage(): string
+{
+    if (!Auth::check()) {
+        return 'login';
+    }
+    if (can('dashboard.view')) {
+        return 'dashboard';
+    }
+    if (canAny(['complaints.view_all', 'complaints.view_own'])) {
+        return 'complaints';
+    }
+    if (can('announcements.view')) {
+        return 'announcements';
+    }
+    if (can('units.view')) {
+        return 'units';
+    }
+    return 'profile';
+}
+
+function defaultHomeUrl(): string
+{
+    return url(defaultHomePage());
+}
+
 function url(string $page, array $params = []): string
 {
     $query = array_merge(['page' => $page], $params);
@@ -164,13 +216,23 @@ function announcementCatBadge(string $category): string
     return '<span class="badge ' . $cls . '">' . e($label) . '</span>';
 }
 
-function slaBadge(?string $dueAt, string $status): string
+function slaBadge(?string $dueAt, string $status, ?string $resolvedAt = null): string
 {
+    if ($status === 'rejected') {
+        return '<span class="sla-chip sla-done">Ditolak</span>';
+    }
+    if (in_array($status, ['resolved', 'closed'], true)) {
+        if ($dueAt && $resolvedAt) {
+            $dueTs = strtotime($dueAt);
+            $resTs = strtotime($resolvedAt);
+            if ($dueTs !== false && $resTs !== false && $resTs > $dueTs) {
+                return '<span class="sla-chip sla-overdue">Lewat SLA</span>';
+            }
+        }
+        return '<span class="sla-chip sla-ok">Tercapai</span>';
+    }
     if (!$dueAt) {
         return '<span class="text-muted">-</span>';
-    }
-    if (in_array($status, ['resolved', 'closed', 'rejected'], true)) {
-        return '<span class="sla-chip sla-done">Tercapai</span>';
     }
     $diff = strtotime($dueAt) - time();
     if ($diff < 0) {
@@ -189,7 +251,7 @@ function generateTicketNumber(): string
     $db = Database::getInstance();
     $prefix = 'CMP-' . date('Ym') . '-';
     $last = $db->fetchColumn(
-        'SELECT ticket_number FROM complaints WHERE ticket_number LIKE ? ORDER BY id DESC LIMIT 1',
+        'SELECT ticket_number FROM complaints WHERE ticket_number LIKE ? ORDER BY ticket_number DESC LIMIT 1',
         [$prefix . '%']
     );
     $seq = 1;
@@ -225,11 +287,15 @@ function renderStars(?int $rating): string
  */
 function saveComplaintMedia(array $file, int $complaintId, string $mediaType, int $userId): array
 {
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+    $errCode = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($errCode === UPLOAD_ERR_NO_FILE) {
         return ['ok' => true, 'id' => null];
     }
-    if (($file['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
-        return ['ok' => false, 'error' => 'Gagal mengunggah file gambar (kode error: ' . $file['error'] . ').'];
+    if (in_array($errCode, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+        return ['ok' => false, 'error' => 'Ukuran file terlalu besar. Maksimal 2 MB.'];
+    }
+    if ($errCode !== UPLOAD_ERR_OK) {
+        return ['ok' => false, 'error' => 'Gagal mengunggah file gambar (kode error: ' . $errCode . ').'];
     }
 
     $maxSize = (int) appConfig('max_upload_size', 2 * 1024 * 1024);
@@ -254,28 +320,30 @@ function saveComplaintMedia(array $file, int $complaintId, string $mediaType, in
         return ['ok' => false, 'error' => 'Gagal membaca konten file gambar.'];
     }
 
-    // Kompresi otomatis jika ekstensi GD tersedia
+    // Kompresi otomatis jika ekstensi GD tersedia (dengan latar putih aman untuk PNG/WEBP transparan)
     if (function_exists('imagecreatefromstring') && strlen($rawBytes) > 250 * 1024) {
         $img = @imagecreatefromstring($rawBytes);
         if ($img !== false) {
             $w = imagesx($img);
             $h = imagesy($img);
             $maxW = 1280;
-            if ($w > $maxW) {
-                $newH = (int) round($h * ($maxW / $w));
-                $resized = imagecreatetruecolor($maxW, $newH);
-                imagecopyresampled($resized, $img, 0, 0, 0, 0, $maxW, $newH, $w, $h);
-                imagedestroy($img);
-                $img = $resized;
+            $targetW = $w > $maxW ? $maxW : $w;
+            $targetH = $w > $maxW ? max(1, (int) round($h * ($maxW / $w))) : $h;
+            $canvas = imagecreatetruecolor($targetW, $targetH);
+            if ($canvas !== false) {
+                $white = imagecolorallocate($canvas, 255, 255, 255);
+                imagefill($canvas, 0, 0, $white);
+                imagecopyresampled($canvas, $img, 0, 0, 0, 0, $targetW, $targetH, $w, $h);
+                ob_start();
+                imagejpeg($canvas, null, 82);
+                $compressed = ob_get_clean();
+                imagedestroy($canvas);
+                if ($compressed !== false && strlen($compressed) < strlen($rawBytes)) {
+                    $rawBytes = $compressed;
+                    $mime = 'image/jpeg';
+                }
             }
-            ob_start();
-            imagejpeg($img, null, 80);
-            $compressed = ob_get_clean();
             imagedestroy($img);
-            if ($compressed !== false && strlen($compressed) < strlen($rawBytes)) {
-                $rawBytes = $compressed;
-                $mime = 'image/jpeg';
-            }
         }
     }
 
@@ -310,21 +378,36 @@ function renderPagination(array $meta, string $page, array $extraParams = []): s
     if ($meta['total_pages'] <= 1) {
         return '';
     }
+    $cleanExtra = array_filter($extraParams, static fn($v) => $v !== null && $v !== '');
     $html = '<nav class="pagination" aria-label="Navigasi halaman">';
     $html .= '<span class="pagination-info">Halaman ' . $meta['current'] . ' dari ' . $meta['total_pages'] . ' (' . $meta['total'] . ' data)</span>';
     $html .= '<div class="pagination-links">';
 
     if ($meta['current'] > 1) {
-        $html .= '<a class="btn btn-sm btn-outline" href="' . e(url($page, array_merge($extraParams, ['p' => $meta['current'] - 1]))) . '">&laquo; Prev</a>';
+        $html .= '<a class="btn btn-sm btn-outline" href="' . e(url($page, array_merge($cleanExtra, ['p' => $meta['current'] - 1]))) . '">&laquo; Prev</a>';
     }
     $start = max(1, $meta['current'] - 2);
     $end = min($meta['total_pages'], $meta['current'] + 2);
+    if ($start > 1) {
+        $html .= '<a class="btn btn-sm btn-outline" href="' . e(url($page, array_merge($cleanExtra, ['p' => 1]))) . '">1</a>';
+        if ($start > 2) {
+            $html .= '<span class="pagination-ellipsis" aria-hidden="true">&hellip;</span>';
+        }
+    }
     for ($i = $start; $i <= $end; $i++) {
-        $active = $i === $meta['current'] ? 'btn-primary' : 'btn-outline';
-        $html .= '<a class="btn btn-sm ' . $active . '" href="' . e(url($page, array_merge($extraParams, ['p' => $i]))) . '">' . $i . '</a>';
+        $isActive = $i === $meta['current'];
+        $cls = $isActive ? 'btn-primary' : 'btn-outline';
+        $aria = $isActive ? ' aria-current="page"' : '';
+        $html .= '<a class="btn btn-sm ' . $cls . '"' . $aria . ' href="' . e(url($page, array_merge($cleanExtra, ['p' => $i]))) . '">' . $i . '</a>';
+    }
+    if ($end < $meta['total_pages']) {
+        if ($end < $meta['total_pages'] - 1) {
+            $html .= '<span class="pagination-ellipsis" aria-hidden="true">&hellip;</span>';
+        }
+        $html .= '<a class="btn btn-sm btn-outline" href="' . e(url($page, array_merge($cleanExtra, ['p' => $meta['total_pages']]))) . '">' . $meta['total_pages'] . '</a>';
     }
     if ($meta['current'] < $meta['total_pages']) {
-        $html .= '<a class="btn btn-sm btn-outline" href="' . e(url($page, array_merge($extraParams, ['p' => $meta['current'] + 1]))) . '">Next &raquo;</a>';
+        $html .= '<a class="btn btn-sm btn-outline" href="' . e(url($page, array_merge($cleanExtra, ['p' => $meta['current'] + 1]))) . '">Next &raquo;</a>';
     }
     $html .= '</div></nav>';
     return $html;

@@ -28,7 +28,7 @@ class CSRF
         if (!self::verify()) {
             http_response_code(419);
             flash('error', 'Sesi formulir tidak valid atau telah kedaluwarsa. Silakan ulangi kembali.');
-            $safeTarget = url('dashboard');
+            $safeTarget = defaultHomeUrl();
             $ref = (string) ($_SERVER['HTTP_REFERER'] ?? '');
             if ($ref !== '') {
                 $parts = parse_url($ref);

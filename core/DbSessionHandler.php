@@ -71,11 +71,20 @@ class DbSessionHandler implements SessionHandlerInterface
                 return true;
             }
 
-            // 1 batch atomik (1 HTTP round-trip di Turso, transaksi di MySQL)
-            $this->db->executeBatch([
-                ['sql' => 'DELETE FROM user_sessions WHERE id = ?', 'params' => [$id]],
-                ['sql' => 'INSERT INTO user_sessions (id, payload, last_activity) VALUES (?, ?, ?)', 'params' => [$id, $data, $now]],
-            ]);
+            // 1 query UPSERT atomik bebas deadlock konkurensi (Turso & MySQL)
+            if ($this->db->driverName() === 'turso') {
+                $this->db->execute(
+                    'INSERT INTO user_sessions (id, payload, last_activity) VALUES (?, ?, ?)
+                     ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, last_activity = excluded.last_activity',
+                    [(string) $id, (string) $data, $now]
+                );
+            } else {
+                $this->db->execute(
+                    'INSERT INTO user_sessions (id, payload, last_activity) VALUES (?, ?, ?)
+                     ON DUPLICATE KEY UPDATE payload = VALUES(payload), last_activity = VALUES(last_activity)',
+                    [(string) $id, (string) $data, $now]
+                );
+            }
             $this->loadedId = (string) $id;
             $this->loadedPayload = (string) $data;
             $this->loadedActivity = $now;

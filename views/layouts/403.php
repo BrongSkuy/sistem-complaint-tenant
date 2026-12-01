@@ -17,6 +17,6 @@ require __DIR__ . '/header.php';
     <p class="text-muted" style="font-size:12.5px;margin-bottom:22px;">
         Percobaan akses ini telah dicatat otomatis ke dalam <strong>Audit Trail</strong>. Hubungi Super Admin untuk menyesuaikan izin pada menu <em>Role &amp; Matriks RBAC</em>.
     </p>
-    <a class="btn btn-primary" href="<?= e(url('dashboard')) ?>">Kembali ke Dashboard</a>
+    <a class="btn btn-primary" href="<?= e(defaultHomeUrl()) ?>">Kembali ke Beranda</a>
 </div>
 <?php require __DIR__ . '/footer.php'; ?>

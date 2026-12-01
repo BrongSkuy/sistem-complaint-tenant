@@ -6,13 +6,16 @@ RBAC::requirePermission('announcements.view');
 $db = Database::getInstance();
 $canManage = canAny(['announcements.create', 'announcements.edit', 'announcements.delete']);
 
-$whereSql = $canManage ? '' : 'WHERE a.is_published = 1';
+$today = date('Y-m-d');
+$whereSql = $canManage ? '' : 'WHERE a.is_published = 1 AND a.start_date <= ? AND a.end_date >= ?';
+$whereParams = $canManage ? [] : [$today, $today];
 $announcements = $db->query(
     "SELECT a.*, u.full_name AS creator_name
      FROM announcements a
      LEFT JOIN users u ON u.id = a.created_by
      {$whereSql}
-     ORDER BY a.start_date DESC, a.id DESC"
+     ORDER BY a.start_date DESC, a.id DESC",
+    $whereParams
 );
 
 $pageTitle = 'Pengumuman Gedung';
@@ -41,13 +44,19 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                     <?= announcementCatBadge((string) $ann['category']) ?>
                     <?php if ((int) $ann['is_published'] !== 1): ?>
                         <span class="badge badge-slate">Draft</span>
+                    <?php elseif ((string) $ann['end_date'] < $today): ?>
+                        <span class="badge badge-slate">Berakhir</span>
+                    <?php elseif ((string) $ann['start_date'] > $today): ?>
+                        <span class="badge badge-indigo">Terjadwal</span>
+                    <?php else: ?>
+                        <span class="badge badge-teal">Tayang</span>
                     <?php endif; ?>
                 </div>
-                <span class="cell-sub"><?= e(formatDate((string) $ann['start_date'])) ?> &ndash; <?= e(formatDate((string) $ann['end_date'])) ?></span>
+                <span class="cell-sub" style="white-space:nowrap;"><?= e(formatDate((string) $ann['start_date'])) ?> &ndash; <?= e(formatDate((string) $ann['end_date'])) ?></span>
             </div>
             <div class="card-body">
                 <h3 style="margin:0 0 8px;font-size:16px;"><?= e($ann['title']) ?></h3>
-                <p style="margin:0 0 14px;color:var(--navy-700);white-space:pre-line;"><?= e($ann['content']) ?></p>
+                <p class="prose-wrap" style="margin:0 0 14px;color:var(--navy-700);white-space:pre-line;"><?= e($ann['content']) ?></p>
                 <div style="display:flex;justify-content:space-between;align-items:center;padding-top:12px;border-top:1px solid var(--slate-100);gap:10px;flex-wrap:wrap;">
                     <span class="cell-sub">Oleh: <?= e($ann['creator_name'] ?? 'Admin') ?> &middot; <?= e(formatDateTime((string) $ann['created_at'])) ?></span>
                     <div class="actions-cell">
