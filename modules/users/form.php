@@ -167,7 +167,12 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="usrPass">Password <?= $isEdit ? '(Kosongkan jika tidak diubah)' : '<span class="req">*</span>' ?></label>
-                    <input type="password" id="usrPass" name="password" class="form-control" <?= $isEdit ? '' : 'required' ?> minlength="6" placeholder="<?= $isEdit ? 'Isi hanya untuk reset password' : 'Minimal 6 karakter' ?>">
+                    <div class="password-wrap">
+                        <input type="password" id="usrPass" name="password" class="form-control" <?= $isEdit ? '' : 'required' ?> minlength="6" placeholder="<?= $isEdit ? 'Isi hanya untuk reset password' : 'Minimal 6 karakter' ?>">
+                        <button type="button" class="password-toggle" data-password-toggle="usrPass" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                    </div>
                 </div>
                 <div class="form-group full-span">
                     <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;">

@@ -805,6 +805,49 @@ textarea.form-control {
     resize: vertical;
     line-height: 1.6;
 }
+.password-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+.password-wrap .form-control {
+    padding-right: 44px;
+}
+.password-wrap input[type="password"]::-ms-reveal,
+.password-wrap input[type="password"]::-ms-clear {
+    display: none;
+}
+.password-toggle {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 34px;
+    height: 34px;
+    border: none;
+    background: transparent;
+    color: var(--slate-500);
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+.password-toggle:hover {
+    color: var(--navy-900);
+    background: var(--slate-100);
+}
+.password-toggle:focus-visible {
+    outline: 2px solid var(--teal-600);
+    outline-offset: 1px;
+}
+.password-toggle svg {
+    width: 18px;
+    height: 18px;
+    pointer-events: none;
+}
 .form-hint {
     font-size: 12px;
     color: var(--slate-500);

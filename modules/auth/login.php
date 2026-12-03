@@ -107,7 +107,12 @@ $flash = getFlash();
 
                 <div class="form-group">
                     <label class="form-label" for="loginPassword">Password <span class="req">*</span></label>
-                    <input type="password" id="loginPassword" name="password" class="form-control" placeholder="Masukkan password" required>
+                    <div class="password-wrap">
+                        <input type="password" id="loginPassword" name="password" class="form-control" placeholder="Masukkan password" required>
+                        <button type="button" class="password-toggle" data-password-toggle="loginPassword" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                    </div>
                 </div>
 
                 <button type="submit" class="btn btn-primary" style="width:100%;padding:12px 16px;font-size:14px;">

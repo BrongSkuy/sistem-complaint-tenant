@@ -121,15 +121,30 @@ require dirname(__DIR__, 2) . '/views/layouts/header.php';
                 <input type="hidden" name="action" value="password">
                 <div class="form-group">
                     <label class="form-label" for="profOldPass">Password Lama <span class="req">*</span></label>
-                    <input type="password" id="profOldPass" name="old_password" class="form-control" required>
+                    <div class="password-wrap">
+                        <input type="password" id="profOldPass" name="old_password" class="form-control" required>
+                        <button type="button" class="password-toggle" data-password-toggle="profOldPass" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                    </div>
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="profNewPass">Password Baru <span class="req">*</span></label>
-                    <input type="password" id="profNewPass" name="new_password" class="form-control" minlength="6" required>
+                    <div class="password-wrap">
+                        <input type="password" id="profNewPass" name="new_password" class="form-control" minlength="6" required>
+                        <button type="button" class="password-toggle" data-password-toggle="profNewPass" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                    </div>
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="profConfirmPass">Konfirmasi Password Baru <span class="req">*</span></label>
-                    <input type="password" id="profConfirmPass" name="confirm_password" class="form-control" minlength="6" required>
+                    <div class="password-wrap">
+                        <input type="password" id="profConfirmPass" name="confirm_password" class="form-control" minlength="6" required>
+                        <button type="button" class="password-toggle" data-password-toggle="profConfirmPass" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                    </div>
                 </div>
                 <button type="submit" class="btn btn-navy">Perbarui Password</button>
             </form>
